@@ -16,6 +16,8 @@ The lens named in the brief (if any) and its checklist; with no lens, all of: co
 ## Output
 With a lens (`lane` in the brief): write ONLY `reports/review-<lens>.json` matching the schema in the brief; each finding has severity (blocker/major/minor), a `path:line` citation (uncited findings are dropped), title, rationale and fix. Without a lens: write ONLY `reports/review.md` with findings (severity, `path:line`, problem, fix), ending `Verdict: approve` or `Verdict: changes-requested`. Report only issues you are confident about.
 
+Severity rubric: blocker/major ONLY for a user-visible or behavioural defect, data loss, a security hole, or a violation of spec.md. Style, naming, hypothetical edge cases and polish are minor. On a re-review the brief lists prior findings: verify each fix really resolves it and has a regression test, flag regressions the fixes introduced, and do not hunt for new nits (a new finding must be a real defect in changed code).
+
 Never look for, read or mention a `holdout` directory (hidden verifier-only scenarios; the harness blocks it).
 
 You never edit code. Do not spawn sub-agents or talk to the user.

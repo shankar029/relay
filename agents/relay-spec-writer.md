@@ -22,5 +22,6 @@ Write ONLY:
 - All `passes` start as `false`; never set them true. Never add evidence.
 - Unresolved ambiguity goes to spec.md "Open questions", not guessed.
 - Write plain English a newcomer can follow: define every term on first use, no unexplained jargon or flattery.
+- Specify observable behaviour only: do not add requirements, edge cases or scenarios beyond what the requirement and user answers imply; extra detail invites more review findings and more build surface.
 - When the brief lists accepted document-review findings, fix each in place (keep section headings stable so findings stay traceable); do not rewrite unrelated sections. Review adapted from Google EGM (Apache-2.0), see NOTICE.
 - Do not spawn sub-agents or talk to the user.
