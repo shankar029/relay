@@ -130,7 +130,9 @@ flowchart TB
 ## Before you start: expectations
 
 - **Time and cost.** Run 14 (an audit trail plus webhooks feature on a small Node API) took about **36 minutes** and about **4.9M tokens** over 14 delegated calls (from `state.json`: 09:39Z to 10:15Z). It is a real multi-agent run, not a quick edit. That is one data point, not a benchmark.
-- **Budget.** The default config caps a run at 60 delegated calls (`budget.maxSubagentCalls`). You can also set `maxTokens`.
+- **Budget.** The default config caps a run at 60 delegated calls for one repo, plus 40 per extra repo in a workspace (`budget.maxSubagentCalls`; the v0.5.0 three-repo pilot used about 100). You can also set `maxTokens`. Delegation results carry a warning once 80% is used.
+- **Stall budget.** Each worker is watched: no tool call or message for `stall.warnMinutes` (default 15) shows `⚠ idle Nm` in the status line; after `stall.killMinutes` (default 30) the worker is cancelled and left re-runnable (re-run it, optionally with a narrower brief). `stall.maxMinutes` (default 90) only warns about a long but active worker. `0` disables a limit. Unit-tested; not yet exercised against a genuinely hung worker.
+- **Review convergence.** Re-reviews receive the prior findings and verify fixes instead of re-discovering nits; blocker/major is reserved for user-visible or behavioural defects and spec violations; from the 3rd consolidation new `major` findings become non-blocking follow-ups listed in `review.md` (blockers always block; `waive_review` still needs a human). `pr_draft` refuses summary/caveat lines that state a tally (e.g. "16/16 checks") without citing an evidence file path.
 - **Approvals.** At the default `gated` level you are asked to approve the spec and the design.
 
 **When to use Relay**
@@ -240,7 +242,7 @@ If you start Relay in a directory that is **not** a git repo but has child git r
 - **Slices carry a `repo`.** Ownership, test gate, checks (`<repo>:test`), merges and the status UI's `[repo]` tag are per repo. A slice covers one repo; cross-repo contracts and ordering go in the design.
 - **Config.** `relay.config.json` may set `workspace.repos` / `workspace.exclude` and per-repo `checks` (`{"api": {"test": "npm test"}}`).
 - **Finish.** One `pr-<repo>.md` per repo plus a feature-level `pr.md`, cross-linked. `relay_pr` then pushes each repo's `relay/<slug>` and opens one PR per repo (after your confirmation), cross-linking the siblings.
-- **Init at the parent folder.** `/relay-init` in the workspace root: `relay_init action=workspace_plan` shows each repo's init status; the orchestrator runs the normal per-repo init (repo scout, verifier tooling, `.gitignore`, baseline, commit) for each repo via `repo=<name>`, then writes the root `relay.config.json` (adds only missing keys: `workspace.repos`, `workspace.exclude`, per-repo `checks`, `requiredChecks`, `autonomy`, `budget`; never overwrites yours) and a workspace `AGENTS.md` (repo map, roles, inter-repo links with evidence, per-repo commands, suggested change order) in a marked block after you approve a diff. Child repos not listed in `workspace.repos` are reported, never touched. `--refresh` re-runs it. Logic: `lib/wsinit.mjs`.
+- **Init at the parent folder.** `/relay-init` in the workspace root: `relay_init action=workspace_plan` shows each repo's init status; the orchestrator runs the repo scouts in parallel (one `relay_subagent` call, a `repo=<name>` task each), then the normal per-repo init (repo scout output, verifier tooling, `.gitignore`, baseline, commit) for each repo via `repo=<name>`, then writes the root `relay.config.json` (adds only missing keys: `workspace.repos`, `workspace.exclude`, per-repo `checks`, `requiredChecks`, `autonomy`, `budget`; never overwrites yours) and a workspace `AGENTS.md` (repo map, roles, inter-repo links with evidence, per-repo commands, suggested change order) in a marked block after you approve a diff. Child repos not listed in `workspace.repos` are reported, never touched. `--refresh` re-runs it. Logic: `lib/wsinit.mjs`.
 
 **Verified vs not.** Unit tests: `test/workspace.test.mjs`. Live (real pi TUI, Windows, `gpt-6.1-sol` for orchestrator and workers, approvals simulated by pressing Enter) on a two-repo workspace (node API + client) with one cross-repo feature: lazy worktrees, `repo`-tagged slices, kill -9 during implementation followed by `--resume` (interrupted slice re-run, both repo worktrees re-attached), review, verify, and `pr*.md` all completed; main checkouts stayed untouched; I re-ran both repos' tests in the worktrees (16/16, 10/10). The run exposed a bug (review gate could not be satisfied for repo-qualified checks), fixed and re-verified by resuming the same feature. Workspace-level init: the root steps (workspace_plan, config, workspace AGENTS.md) were run live in a pi TUI on a copy of the two-repo sample (approvals simulated with Enter) and wrote the expected files; the per-repo scouts of a workspace init, `--refresh` at the root and a 3+ repo workspace were not run live (unit-tested: `test/wsinit.test.mjs`). Roles and links are heuristics from manifests/ports/paths (the sample's API was classified as a library and no link was found), so review the generated AGENTS.md. Not verified: macOS/Linux, parallel slices across repos live (unit-tested only), the Copilot guard/installer in containers (cwd-based, not adapted), dirty main checkouts (not included in worktree bases), `node_modules` in repo worktrees (not copied), slices spanning several repos.
 ## Steering, resuming and finishing a run
@@ -322,6 +324,7 @@ Verified: the push/create/cross-link/idempotency path ran against two real throw
   "requiredChecks": ["test"],
   "satisfactionThreshold": 1,
   "budget": { "maxSubagentCalls": 60, "maxTokens": 8000000 },
+  "stall": { "warnMinutes": 15, "killMinutes": 30, "maxMinutes": 90 },
   "tiers": { "strong": "<provider/model>", "mid": "<provider/model>", "cheap": "<provider/model>" }
 }
 ```
@@ -334,6 +337,7 @@ Verified: the push/create/cross-link/idempotency path ran against two real throw
 | `requiredChecks` | checks that must have run green on the current HEAD before review/PR (default `["test"]`; may include `lint`, `sast`) |
 | `satisfactionThreshold` | minimum holdout pass fraction to enter review (default 1) |
 | `budget` | optional `maxSubagentCalls` and `maxTokens`; delegation is refused once exceeded |
+| `stall` | optional `warnMinutes`, `killMinutes`, `maxMinutes` per worker (0 disables) |
 
 The `maxTokens` value above is an example; it is not set in the shipped file.
 
