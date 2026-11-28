@@ -527,7 +527,7 @@ export default function (pi: ExtensionAPI) {
             const listed = wsd0.repos.map((r: any) => r.name);
             const excluded = (cfg.workspace?.exclude || []).map(String);
             const unlisted = scanned.filter((n: string) => !listed.includes(n) && !excluded.includes(n));
-            return text(JSON.stringify({ mode: "workspace", root: cwd, repos: wsd0.repos.map((r: any) => (WI.repoInitStatus as any)(r)), unlistedRepos: unlisted, note: unlisted.length ? "these child repos are not in relay.config.json workspace.repos; Relay will not touch them unless you add them" : undefined, next: "for each repo: harness_state init worktree=false dir=<repo> slug=repo-init, run relay-repo-scout, then relay_init repo=<name> preview/apply/install_verifier/baseline/commit; finally at the root: apply items=[config, agents-md]" }, null, 2));
+            return text(JSON.stringify({ mode: "workspace", root: cwd, repos: wsd0.repos.map((r: any) => (WI.repoInitStatus as any)(r)), unlistedRepos: unlisted, note: unlisted.length ? "these child repos are not in relay.config.json workspace.repos; Relay will not touch them unless you add them" : undefined, next: "harness_state init worktree=false dir=<first repo> slug=repo-init once; relay_init repo=<name> action=detect for each repo; ONE parallel relay_subagent call with a relay-repo-scout task per repo (task.repo=<name>); then per repo relay_init repo=<name> preview/apply/install_verifier/baseline/commit; finally at the root: apply items=[config, agents-md], then report" }, null, 2));
           }
           case "preflight":
             if (wsMode) return text(JSON.stringify({ mode: "workspace", root: cwd, note: "parent is not a git repo (expected). Init each repo with repo=<name>; Relay will not git-init or commit the workspace root.", repos: wsd0.repos }, null, 2));
@@ -662,7 +662,8 @@ export default function (pi: ExtensionAPI) {
           case "report": {
             const d = detection();
             let pf: any = null; try { pf = I.preflight(cwd); } catch { /* skip */ }
-            const rep = I.renderReport({ preflight: pf, detection: d, applied: st.applied, skipped: st.skipped, verifier: st.verifier, baseline: st.baseline, notes: I.verifierPlan(d).notes });
+            let rep = I.renderReport({ preflight: pf, detection: d, applied: st.applied, skipped: st.skipped, verifier: st.verifier, baseline: st.baseline, notes: I.verifierPlan(d).notes });
+            if (wsMode) rep += (WI.renderWorkspaceReportSection as any)(wsd0.repos.map((r: any) => (WI.repoInitStatus as any)(r)), wsDets());
             fs.mkdirSync(dir, { recursive: true });
             fs.writeFileSync(path.join(dir, "init-report.md"), rep);
             return text(rep);
@@ -832,6 +833,7 @@ export default function (pi: ExtensionAPI) {
     slice: Type.Optional(Type.String({ description: "plan.json slice id (implementors)" })),
     lane: Type.Optional(Type.String({ description: "fan-out lane: research topic (relay-researcher -> research-<lane>.md) or review lens (relay-reviewer -> reports/review-<lane>.json); kebab-case" })),
     outputs: Type.Optional(Type.Array(Type.String(), { description: "expected output files, hashed into state on success" })),
+    repo: Type.Optional(Type.String({ description: "workspace /relay-init only (relay-repo-scout): child repo directory to scout, so several scouts run in parallel in one call" })),
   });
 
   const subagentTool: any = {
@@ -975,6 +977,12 @@ export default function (pi: ExtensionAPI) {
         };
         if (wsNames && t.agent === "relay-implementor" && !t.__wt) {
           try { attachRepo(cwd, plan.slices.find((s: any) => s.id === t.slice).repo); } catch (e: any) { return `error: ${e.message}`; }
+        }
+        if (t.agent === "relay-repo-scout" && t.repo && !t.__wt) {
+          const rd = path.resolve(ctx.cwd || process.cwd(), t.repo);
+          if (!fs.existsSync(path.join(rd, ".git"))) return `error: scout repo "${t.repo}" is not a git repo directory under ${ctx.cwd}`;
+          for (const sub of ["evidence", "reports"]) fs.mkdirSync(path.join(rd, featureDir(), sub), { recursive: true });
+          t.__wt = rd;
         }
         const wcwd: string = t.__wt || cwd;
         const taskHead = safe(() => git(wcwd, "rev-parse", "HEAD"));

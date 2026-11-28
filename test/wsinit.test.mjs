@@ -109,3 +109,9 @@ test("source scan infers an HTTP service and its client link from shared routes"
     assert.ok(!rels.some((r) => r.from === "svc" && r.to === "cli"));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+test("workspace report section lists every repo", async () => {
+  const { renderWorkspaceReportSection } = await import("../lib/wsinit.mjs");
+  const md = renderWorkspaceReportSection([{ name: "api", agentsMd: true, verifier: false, initState: true }, { name: "web", agentsMd: false, verifier: true, initState: false }], { api: { stacks: ["node"], checks: { test: "npm test" } }, web: { stacks: ["vite"], checks: {} } });
+  assert.match(md, /\| api \| node \| test \| yes \| no \| yes \|/);
+  assert.match(md, /\| web \| vite \| - \| no \| yes \| no \|/);
+});
