@@ -37,3 +37,11 @@ test("uncitedClaims flags tallies without an evidence path", () => {
   assert.equal(uncitedClaims("Adds an endpoint for members").length, 0);
 });
 
+
+import { defaultMaxSubagentCalls, budgetWarning } from "../lib/budget.mjs";
+test("budget default scales with repos and warns at 80%", () => {
+  assert.equal(defaultMaxSubagentCalls(1), 60);
+  assert.equal(defaultMaxSubagentCalls(3), 140);
+  assert.equal(budgetWarning({ usage: { subagentCalls: 47, tokens: 0 } }, { maxSubagentCalls: 60 }), null);
+  assert.match(budgetWarning({ usage: { subagentCalls: 48, tokens: 0 } }, { maxSubagentCalls: 60 }), /48\/60/);
+});

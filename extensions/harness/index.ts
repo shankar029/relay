@@ -27,7 +27,7 @@ import { holdoutAccessProblem, holdoutResultProblems } from "../../lib/holdout.m
 // @ts-ignore
 import { loadLessons, recordLessons } from "../../lib/speclessons.mjs";
 import { autonomyLevel, requiredApprovals } from "../../lib/autonomy.mjs";
-import { addUsage, budgetProblem } from "../../lib/budget.mjs";
+import { addUsage, budgetProblem, budgetWarning } from "../../lib/budget.mjs";
 import { stallConfig, stallState } from "../../lib/stall.mjs";
 import * as DR from "../../lib/docreview.mjs";
 import { laneProblem, reviewLenses, mergeResearch, consolidateReview, addWaiver, reviewRerun, reviewChangedFiles, priorReviewBrief, LENS_CHECKLISTS } from "../../lib/fanout.mjs";
@@ -885,10 +885,13 @@ export default function (pi: ExtensionAPI) {
       const agents = loadAgents().filter((a) => a.name !== "relay");
       if (p.mode === "single" && p.tasks.length !== 1) return text("error: single mode needs exactly one task");
       if (pausedNow) return text("error: Relay is paused (/relay-pause). Do not launch workers; tell the user to run /relay-resume or ask you to resume.");
+      let budgetNote = "";
       {
         const { state: bst } = S.loadState(stateFile(cwd), schema("state"));
         const bp = bst ? (budgetProblem as any)(bst, budgetOf(cwd), p.tasks.length) : null;
         if (bp) return text(`error: budget exhausted: ${bp}. Stop and ask the user whether to raise relay.config.json budget.`);
+        const bw = bst ? (budgetWarning as any)(bst, budgetOf(cwd)) : null;
+        if (bw) budgetNote = bw;
       }
       const lp = (laneProblem as any)(p.tasks);
       if (lp) return text(`error: ${lp}`);
@@ -1090,7 +1093,7 @@ export default function (pi: ExtensionAPI) {
 
       const strays: string[] = (quarantineStrays as any)(cwd, featureDir());
       const strayNote = strays.length ? `\n\nSTRAY FILES moved to ${featureDir()}/_quarantine/ (not in the allowed artefact layout): ${strays.join(", ")}` : "";
-      return text(preface + results.join("\n\n") + strayNote);
+      return text(preface + results.join("\n\n") + strayNote + (budgetNote ? `\n\n${budgetNote}` : ""));
     },
   };
   pi.registerTool(subagentTool);
