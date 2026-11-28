@@ -28,6 +28,7 @@ import { holdoutAccessProblem, holdoutResultProblems } from "../../lib/holdout.m
 import { loadLessons, recordLessons } from "../../lib/speclessons.mjs";
 import { autonomyLevel, requiredApprovals } from "../../lib/autonomy.mjs";
 import { addUsage, budgetProblem } from "../../lib/budget.mjs";
+import { stallConfig, stallState } from "../../lib/stall.mjs";
 import * as DR from "../../lib/docreview.mjs";
 import { laneProblem, reviewLenses, mergeResearch, consolidateReview, addWaiver, reviewRerun, reviewChangedFiles, LENS_CHECKLISTS } from "../../lib/fanout.mjs";
 // @ts-ignore
@@ -997,15 +998,16 @@ export default function (pi: ExtensionAPI) {
           ];
         };
         const tj = trackJob(cwd, t, agent);
+        const wsignal = tj.signal(signal);
         let r = await runAgent({
-          cwd: wcwd, agent, task, signal, ...tj.hooks(1),
+          cwd: wcwd, agent, task, signal: wsignal, ...tj.hooks(1),
           env: { RELAY_ROLE: agent.name, RELAY_FEATURE: slug!, RELAY_OWNED: JSON.stringify(ownedGlobs) },
         });
         let probs = problems();
         for (let attempt = 0; attempt < 2 && r.exitCode === 0 && probs.length; attempt++) {
           // automatic retries with concrete feedback
           r = await runAgent({
-            cwd: wcwd, agent, signal, ...tj.hooks(attempt + 2, probs[0]),
+            cwd: wcwd, agent, signal: wsignal, ...tj.hooks(attempt + 2, probs[0]),
             task: `${task}\n\n## Previous attempt failed validation. Fix exactly this and write the files to disk:\n${probs.map((x) => `- ${x}`).join("\n")}`,
             env: { RELAY_ROLE: agent.name, RELAY_FEATURE: slug!, RELAY_OWNED: JSON.stringify(ownedGlobs) },
           });
@@ -1015,15 +1017,15 @@ export default function (pi: ExtensionAPI) {
         const ranOk = r.exitCode === 0 && r.stopReason !== "error";
         const absent = probs;
         const ok = ranOk && absent.length === 0;
-        tj.finish(signal?.aborted ? "cancelled" : ok ? "done" : "failed");
-        if (signal?.aborted) {
+        tj.finish(wsignal.aborted ? "cancelled" : ok ? "done" : "failed");
+        if (wsignal.aborted) {
           // cancelled mid-run: nothing is half-recorded; the step/slice is re-runnable
           withState(cwd, (st: any) => { if (t.step) S.finishStep(st, t.step, { status: "interrupted", outputs: [], error: "cancelled" }); if (t.slice) st.slices[t.slice] = { ...(st.slices[t.slice] || {}), status: "interrupted" }; return "cancelled"; });
           if (t.slice && t.agent === "relay-implementor") for (const d of wsNames ? wsNames.map((n: string) => path.join(wcwd, n)) : [wcwd]) {
             // park half-written edits so the re-run (or a later merge) does not trip over them
             if (fs.existsSync(path.join(d, ".git"))) spawnSync("git", ["stash", "push", "-u", "-m", `relay-cancelled-${t.slice}`, "--", ".", ":(exclude).ai"], { cwd: d, stdio: "ignore" });
           }
-          return `### ${t.agent}${t.slice ? ` (${t.slice})` : ""} CANCELLED (interrupted; re-run it)`;
+          return `### ${t.agent}${t.slice ? ` (${t.slice})` : ""} CANCELLED (${tj.stalledReason() ? `STALLED: ${tj.stalledReason()}; ` : ""}interrupted; re-run it, optionally with a narrower brief)`;
         }
         if (t.agent === "relay-implementor") {
           const srepo: string | undefined = wsNames ? plan.slices.find((s: any) => s.id === t.slice).repo : undefined;
@@ -1138,7 +1140,24 @@ export default function (pi: ExtensionAPI) {
     };
     let lastWrite = 0;
     const save = () => { try { upsertJob(dir, job); } catch { /* best effort */ } touch(); };
+    const stallCfg = (stallConfig as any)(configOf(cwd));
+    const stallAc = new AbortController();
+    let stallKilled = "";
+    const watchdog = setInterval(() => {
+      if (job.status !== "running" || !job.pid) return;
+      const s = (stallState as any)(job, Date.now(), stallCfg);
+      const label = s.state === "ok" ? "" : s.label;
+      if (label !== (job.stalled || "")) { job = { ...job, stalled: label }; save(); }
+      if (s.state === "kill" && !stallKilled) {
+        stallKilled = s.label;
+        try { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, JSON.stringify({ type: "relay_marker", text: `stalled: ${s.label}; worker cancelled, re-run it` }) + "\n"); } catch { /* ignore */ }
+        stallAc.abort();
+      }
+    }, 30_000);
+    (watchdog as any).unref?.();
     return {
+      signal: (outer?: AbortSignal) => (outer ? (AbortSignal as any).any([outer, stallAc.signal]) : stallAc.signal),
+      stalledReason: () => stallKilled,
       hooks(attempt: number, why?: string) {
         job = { ...job, status: "running", attempt, endedAt: undefined };
         if (attempt > 1) { try { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, JSON.stringify({ type: "relay_marker", text: `attempt ${attempt}: previous output failed validation: ${String(why).slice(0, 160)}` }) + "\n"); } catch { /* ignore */ } }
@@ -1149,7 +1168,7 @@ export default function (pi: ExtensionAPI) {
           onEvent: (ev: any) => { job = applyEvent(job, ev); if (Date.now() - lastWrite > 400) { lastWrite = Date.now(); save(); } },
         };
       },
-      finish(status: string) { job = { ...job, status, endedAt: Date.now() }; save(); },
+      finish(status: string) { clearInterval(watchdog); job = { ...job, status, endedAt: Date.now(), stalled: "" }; save(); },
     };
   };
 
