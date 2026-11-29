@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0
+
+Addresses the open issues from the 0.5.0 pilot. Verified with a second, smaller pilot on the same taskhub workspace (feature "task labels": shared validator/types, API endpoints + SQLite storage, web label manager and filter chips; orchestrator claude-sonnet-5.5, specialists gpt-6.1-sol). One run of one feature: the numbers below are observations, not benchmarks.
+
+- **Review convergence.** Re-reviews receive the prior findings and verify fixes; a severity rubric reserves blocker/major for user-visible/behavioural defects and spec violations; from the 3rd consolidation new `major` findings become non-blocking follow-ups (blockers always block; `waive_review` unchanged); implementors add a regression test per finding; spec-writer and doc-reviewer prompts discourage over-specification. Pilot: code review converged after 1 fix round (0.5.0 pilot: 5), spec review in 2 rounds (0.5.0: 3, the cap), design review in 2.
+- **Stall budget.** Per-worker idle warning (default 15 min), kill (30 min, left re-runnable) and long-run warning (90 min), shown in the status line; configurable under `stall`. Unit-tested only; no worker hung in the pilot, so the kill path is not live-verified.
+- **Parallel repo scouts** in workspace `/relay-init` (one `relay_subagent` call, a `repo=<name>` task per scout) and a workspace report section covering every repo. Unit-tested; not live-run in this release.
+- **Budget.** Default `maxSubagentCalls` is 60 + 40 per extra repo; delegation results warn at 80% of the call or token budget. The 3-repo pilot used 49 calls and 26.5M tokens (including cache reads; 0.5.0 pilot: about 51M, larger feature).
+- **`pr_draft` evidence lint.** Tallies such as "16/16 checks" or "N tests passed" are refused unless a backticked evidence path is cited.
+- **CI.** New `ci.yml` runs `npm run check` on ubuntu, macos and windows (Node 22). Its first results are only known after this release is pushed.
+- **PR flow verified against real GitHub.** With throwaway private repos, `openPrs` created 3 cross-linked draft PRs (Related PRs section lists the siblings), and a second run reported `exists` without duplicates. The real TUI confirm dialog appeared and was answered; in that pilot the push then failed by design, because the pilot remotes were local bare repos and `GH_HOST` was set. The throwaway repos were archived, not deleted (token lacks `delete_repo`).
+
+Pilot observations (one run): wall time about 2 h active (research ~6 min, spec + review ~12, design + review ~20, 8 slices ~50, verifier ~12, review + 1 fix round ~25); orchestrator context peaked at ~88k tokens; the verifier passed all scenarios on its first pass (19 visible and 3 hidden), so the forced verifier-failure to fix loop was NOT exercised; the only blocking review finding was an accessibility focus bug, fixed in one round.
+
+Known limits: spec and design approvals in this pilot were auto-confirmed by a script (simulated, no human feedback given); the "prompt sent right after a confirm can be lost" report was seen only with the pilot RPC driver and not reproduced or fixed; worktrees have no dependencies installed, so the orchestrator ran `npm install` by hand; Linux/macOS results pending; Copilot port gates remain instruction-only.
 ## 0.5.0
 
 Result of a full multi-repo pilot (non-git workspace with taskhub-shared, taskhub-api [Express + node:sqlite] and taskhub-web [React/Vite/Playwright]; feature "projects with shared members and an activity feed"; orchestrator claude-sonnet-5.5, specialists gpt-6.1-sol; one run, one feature, so no general claims).
