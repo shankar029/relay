@@ -10,7 +10,7 @@ import { validate } from "../lib/jsonschema.mjs";
 
 const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
 function mkRepo() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "relay-wt-")));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "relay-wt-")));
   const repo = path.join(dir, "app");
   fs.mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
