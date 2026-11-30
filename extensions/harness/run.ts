@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -109,7 +109,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     result.exitCode = await new Promise<number>((resolve) => {
       const inv = piInvocation(args);
       const proc = spawn(inv.command, inv.args, {
-        cwd, shell: false, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env, RELAY_CHILD: "1" },
+        cwd, shell: false, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env, RELAY_CHILD: "1" },
       });
       if (proc.pid) onSpawn?.(proc.pid);
       let buf = "";
@@ -138,7 +138,14 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       proc.on("close", (c) => { if (buf.trim()) line(buf); resolve(c ?? 0); });
       proc.on("error", () => resolve(1));
       if (signal) {
-        const kill = () => { proc.kill("SIGTERM"); setTimeout(() => { if (!proc.killed) proc.kill("SIGKILL"); }, 5000); };
+        // kill the whole tree: a worker blocked in a bash child must not leave that child running
+        const kill = () => {
+          const pid = proc.pid;
+          if (!pid) return;
+          if (process.platform === "win32") { try { spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" }); } catch { proc.kill(); } return; }
+          try { process.kill(-pid, "SIGTERM"); } catch { proc.kill("SIGTERM"); }
+          setTimeout(() => { try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ } }, 5000).unref();
+        };
         if (signal.aborted) kill(); else signal.addEventListener("abort", kill, { once: true });
       }
     });
