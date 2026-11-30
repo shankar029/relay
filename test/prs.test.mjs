@@ -46,6 +46,16 @@ test("prTargets: workspace repos without commits are skipped; single repo uses t
   assert.equal(s[0].bodyFile.replace(/\\/g, "/"), "/w/.ai/f/pr.md");
 });
 
+test("prTargets: workspace targets use the feature worktree, not the main checkout", () => {
+  const c = fs.mkdtempSync(path.join(os.tmpdir(), "prt-"));
+  fs.mkdirSync(path.join(c, "api", ".git"), { recursive: true });
+  fs.mkdirSync(path.join(c, ".ai", "f"), { recursive: true });
+  const st = { workspace: { repos: { api: { path: "/main/api", branch: "relay/f" }, web: { path: "/main/web", branch: "relay/f" } } } };
+  const t = prTargets(st, path.join(c, ".ai", "f"));
+  assert.equal(path.resolve(t[0].dir), path.resolve(c, "api"));
+  assert.equal(t[1].dir, "/main/web");
+});
+
 test("cleanBody drops the manual how-to; linkBody fills sibling URLs", () => {
   const md = "# T\n\n## Related PRs (fill in after opening)\n- web: <PR URL> (branch `b`)\n\n## Create the PR (not run by Relay)\nstuff\n";
   assert.ok(!cleanBody(md).includes("Create the PR"));

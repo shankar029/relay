@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.2
+
+Fixes found while live-verifying the 0.6.1 gaps (taskhub workspace, orchestrator claude-sonnet-5.5, specialists gpt-6.1-sol, one run each; observations, not benchmarks).
+
+- Fix: `relay_pr` in workspace mode read branch tip, remote and diff from the main checkout instead of the feature worktree, so the confirm dialog showed the base commit and no diff stat. Targets now use the feature worktree (unit test added).
+- Fix: the workspace `/relay-init` report no longer opens with a "Detected" section describing only one repo; the per-repo section is used instead.
+- Verified live, parallel repo scouts (`/relay-init --refresh`, 3 repos): one parallel `relay_subagent` call with 3 scouts took 5 min 13 s (v0.5.0 was sequential, 5-9 min per repo); whole refresh 6 min 56 s. All 3 repos committed, a stale `[object Object]` dev port in the root AGENTS.md was rewritten to `5173`. Init write confirms were auto-approved by a script (simulated).
+- Verified live, spec and design gates with human-style feedback (written by the session operator acting as the human, not a script): spec feedback (resolve open questions, accept `overdue=false`) and design feedback (drop the SQLite callback and one e2e spec) were each applied in the next revision, checked by reading the revised documents.
+- Verified live, verifier failure path (partly): a defect was seeded by hand (a commit making overdue include done tasks). Verifier round 1 failed the matching scenario; the ownership guard reverted the out-of-ownership commit, and verify round 2 passed. The implementor fix loop was not exercised, because the seeded commit was not an implementor's.
+- Feature "task due dates" metrics (1 run): 5 of 5 scenarios pass, holdout 3 of 3 pass; tests shared 23/23, api 38/38, web 54/54 (3 files); diffs vs base: shared +174/-8 (4 files, 1 test), api +387/-4 (4 files, 1 test), web +491/-31 (11 files, 3 tests); spec review rounds 2, design review rounds 3 (cap 3), verify rounds 2, code review 1 round with no findings. 49 subagent calls, 15.9M tokens, 436 turns (the 0.6.0 labels run: 49 calls, 26.5M). Wall time 1 h 50 min including time waiting on the human proxy.
+- Observed, not fixed: doc review still over-specifies (spec and design each needed an extra round; the design grew a SQLite callback and extra e2e specs until the human asked to simplify).
+- Not an issue: the "prompt sent right after a confirm is lost" case reproduced only in the RPC driver (it rejects a prompt while the agent is still finishing); the TUI queues the message.
+- Not verified: independent audit of the verifier's evidence, `relay_pr` against real GitHub after this fix, implementor-driven verifier fix loop, POSIX process-group kill live.
+
 ## 0.6.1
 
 - Fix: a killed (stalled/cancelled) worker now takes its whole process tree with it. Previously a bash/node child of the worker survived as an orphan, because the SIGKILL fallback never fired once the first signal was sent. Workers spawn detached on POSIX and are tree-killed (`taskkill /T /F` on Windows, process-group kill on POSIX). Verified live on Windows (stall watchdog killed a hung worker in ~64 s, no orphan left); POSIX path is not live-tested locally (CI covers unit tests only).

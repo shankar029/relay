@@ -663,6 +663,8 @@ export default function (pi: ExtensionAPI) {
             const d = detection();
             let pf: any = null; try { pf = I.preflight(cwd); } catch { /* skip */ }
             let rep = I.renderReport({ preflight: pf, detection: d, applied: st.applied, skipped: st.skipped, verifier: st.verifier, baseline: st.baseline, notes: I.verifierPlan(d).notes });
+            // the merged detection describes a single repo; the per-repo section below replaces it
+            if (wsMode) rep = rep.replace(/## Detected[\s\S]*?(?=## Done)/, "");
             if (wsMode) rep += (WI.renderWorkspaceReportSection as any)(wsd0.repos.map((r: any) => (WI.repoInitStatus as any)(r)), wsDets());
             fs.mkdirSync(dir, { recursive: true });
             fs.writeFileSync(path.join(dir, "init-report.md"), rep);
