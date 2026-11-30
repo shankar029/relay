@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- Fix: a killed (stalled/cancelled) worker now takes its whole process tree with it. Previously a bash/node child of the worker survived as an orphan, because the SIGKILL fallback never fired once the first signal was sent. Workers spawn detached on POSIX and are tree-killed (`taskkill /T /F` on Windows, process-group kill on POSIX). Verified live on Windows (stall watchdog killed a hung worker in ~64 s, no orphan left); POSIX path is not live-tested locally (CI covers unit tests only).
+- Evaluated and NOT adopted: a "smallest complete change" prompt discipline for implementor/architect (inspired by dietrichgebert/ponytail, MIT). Small benchmark (1 fixture, gpt-6.1-sol, 3 runs per arm): source lines 68 avg before vs 61 after (-10%), but tokens 129.8k avg before vs 224.7k after (+73%); neither arm wrote tests; tests passed in all runs. Token regression, so it was reverted.
+- Not verified this release: live parallel repo scouts, forced verifier-failure fix loop, human-feedback spec/design gates, holdout satisfaction numbers.
+
 ## 0.6.0
 
 Addresses the open issues from the 0.5.0 pilot. Verified with a second, smaller pilot on the same taskhub workspace (feature "task labels": shared validator/types, API endpoints + SQLite storage, web label manager and filter chips; orchestrator claude-sonnet-5.5, specialists gpt-6.1-sol). One run of one feature: the numbers below are observations, not benchmarks.
