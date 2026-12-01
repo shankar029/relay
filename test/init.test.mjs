@@ -99,14 +99,25 @@ test("scoutProblems: verified needs exit 0 and non-empty evidence; not-run needs
   assert.ok(I.scoutProblems({ report: null, draft, cwd: d }).length);
 });
 
-test("runBaseline runs checks, records evidence and skips destructive commands", () => {
+test("runBaseline runs checks, records evidence and skips destructive commands", async () => {
   const d = tmp();
-  const r = I.runBaseline(d, { test: `node -e "process.exit(0)"`, lint: `node -e "process.exit(3)"`, ship: "npm publish" }, { evidenceDir: path.join(d, "ev") });
+  const r = await I.runBaseline(d, { test: `node -e "process.exit(0)"`, lint: `node -e "process.exit(3)"`, ship: "npm publish" }, { evidenceDir: path.join(d, "ev") });
   assert.equal(r.test.status, "pass");
   assert.equal(r.lint.status, "fail");
   assert.equal(r.lint.exitCode, 3);
   assert.equal(r.ship.status, "skipped");
   assert.ok(fs.existsSync(path.join(d, r.test.evidence)));
+});
+
+test("runShell does not block the event loop and kills on timeout", async () => {
+  let ticks = 0;
+  const iv = setInterval(() => ticks++, 50);
+  const t0 = Date.now();
+  const r = await I.runShell(`node -e "setTimeout(()=>{},20000)"`, { cwd: tmp(), timeoutMs: 1000 });
+  clearInterval(iv);
+  assert.equal(r.status, null);
+  assert.ok(Date.now() - t0 < 10000);
+  assert.ok(ticks >= 5, `event loop ticked ${ticks}x`);
 });
 
 test("latestStable ignores prereleases", () => {

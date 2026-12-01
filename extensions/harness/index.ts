@@ -29,6 +29,7 @@ import { loadLessons, recordLessons } from "../../lib/speclessons.mjs";
 import { autonomyLevel, requiredApprovals } from "../../lib/autonomy.mjs";
 import { addUsage, budgetProblem, budgetWarning } from "../../lib/budget.mjs";
 import { stallConfig, stallState } from "../../lib/stall.mjs";
+import { orchConfig, orchDecision, reinjectPrompt as orchReinject } from "../../lib/orchwatch.mjs";
 import * as DR from "../../lib/docreview.mjs";
 import { laneProblem, reviewLenses, mergeResearch, consolidateReview, addWaiver, reviewRerun, reviewChangedFiles, priorReviewBrief, LENS_CHECKLISTS } from "../../lib/fanout.mjs";
 // @ts-ignore
@@ -613,12 +614,12 @@ export default function (pi: ExtensionAPI) {
             if (!fs.existsSync(path.join(tools, "package.json"))) fs.writeFileSync(path.join(tools, "package.json"), JSON.stringify({ name: "relay-verifier-tools", private: true, type: "module" }, null, 2) + "\n");
             fs.writeFileSync(path.join(tools, "shot.mjs"), I.SHOT_SCRIPT);
             for (const c of item.commands) {
-              let r = spawnSync(c, { cwd: tools, shell: true, encoding: "utf8", timeout: 10 * 60_000 });
+              let r = await I.runShell(c, { cwd: tools, timeoutMs: 10 * 60_000 });
               if (r.status !== 0 && /npm install/.test(c)) {
                 // the registry's `latest` tag may be an unpublishable alpha: retry with the newest stable release
-                const vs = spawnSync("npm view playwright versions --json", { cwd: tools, shell: true, encoding: "utf8", timeout: 60_000 });
+                const vs = await I.runShell("npm view playwright versions --json", { cwd: tools, timeoutMs: 60_000 });
                 const stable = I.latestStable(vs.stdout || "");
-                if (stable) r = spawnSync(`${c}@${stable}`, { cwd: tools, shell: true, encoding: "utf8", timeout: 10 * 60_000 });
+                if (stable) r = await I.runShell(`${c}@${stable}`, { cwd: tools, timeoutMs: 10 * 60_000 });
               }
               if (r.status !== 0) { const err = maskText(`${r.stdout}\n${r.stderr}`).slice(-600); st.verifier = { status: "failed", detail: `${c}: ${err.replace(/\s+/g, " ").trim().slice(-300)}` }; save(); return text(`FAILED: ${c}\n${err}`); }
             }
@@ -639,7 +640,7 @@ export default function (pi: ExtensionAPI) {
             const checks = { ...d.checks, ...(cfg.checks || {}) };
             if (!Object.keys(checks).length) return text("no checks detected; nothing to baseline");
             if (!(await ask("Run baseline checks?", `Runs (may take a while):\n${Object.entries(checks).map(([k, v]) => `${k}: ${v}`).join("\n")}`))) return text("declined");
-            st.baseline = I.runBaseline(cwd, checks, { evidenceDir: path.join(dir, "evidence") });
+            st.baseline = await I.runBaseline(cwd, checks, { evidenceDir: path.join(dir, "evidence") });
             save();
             fs.writeFileSync(path.join(dir, "baseline.json"), JSON.stringify(st.baseline, null, 2));
             return text(Object.entries(st.baseline).map(([k, v]: any) => `${k}: ${v.status}${v.evidence ? ` [${v.evidence}]` : ""}`).join("\n"));
@@ -750,7 +751,7 @@ export default function (pi: ExtensionAPI) {
           for (const name of requiredChecks(cwd)) if (!cmds[name]) missing.push(`${repo}:${name}`);
           for (const name of ["build", "typecheck", "lint", "sast", "test"]) {
             if (!cmds[name] || (p.only && !p.only.includes(name))) continue;
-            const r = spawnSync(cmds[name], { cwd: rdir, shell: true, encoding: "utf8", timeout: 10 * 60_000 });
+            const r = await I.runShell(cmds[name], { cwd: rdir, timeoutMs: 10 * 60_000 });
             const ok = r.status === 0;
             allOk = allOk && ok;
             configured[`${repo}:${name}`] = cmds[name];
@@ -783,7 +784,7 @@ export default function (pi: ExtensionAPI) {
       const results: Record<string, any> = {};
       for (const name of ["build", "typecheck", "lint", "sast", "test"]) {
         if (!checks[name] || (p.only && !p.only.includes(name))) continue;
-        const r = spawnSync(checks[name], { cwd, shell: true, encoding: "utf8", timeout: 10 * 60_000 });
+        const r = await I.runShell(checks[name], { cwd, timeoutMs: 10 * 60_000 });
         const ok = r.status === 0;
         allOk = allOk && ok;
         results[name] = { ok, at: new Date().toISOString(), head: headOf(cwd) };
@@ -880,6 +881,7 @@ export default function (pi: ExtensionAPI) {
           touch();
           const body = res?.content?.map((c: any) => c.text).join("\n") ?? "";
           try {
+            orch.wakeAt = Date.now(); orch.wakeWho = desc; orchMark();
             pi.sendMessage({ customType: "relay-batch-done", display: true, content: `Background batch ${id} finished (${desc}):\n\n${body}` }, { deliverAs: "followUp", triggerTurn: !pausedNow });
           } catch { /* session already gone */ }
         });
@@ -1200,10 +1202,67 @@ export default function (pi: ExtensionAPI) {
     refresh();
     if (!timer) { timer = setInterval(refresh, 1000); (timer as any).unref?.(); }
   };
-  pi.on("session_start", async (_e: any, ctx: any) => { startUi(ctx); });
+  pi.on("session_start", async (_e: any, ctx: any) => { startUi(ctx); if (!orchTimer) { orchTimer = setInterval(orchTick, orchPollMs()); (orchTimer as any).unref?.(); } });
   pi.on("session_shutdown", async () => {
     if (timer) { clearInterval(timer); timer = undefined; }
+    if (orchTimer) { clearInterval(orchTimer); orchTimer = undefined; }
     for (const b of batches.values()) b.ac.abort();
+  });
+
+  // ---- Orchestrator watchdog: a hung model call or an unconsumed worker result must never wedge the session ----
+  const orch = { busy: false, lastProgress: Date.now(), toolsRunning: 0, wakeAt: 0, wakeWho: "", retries: 0, warned: false };
+  let orchTimer: ReturnType<typeof setInterval> | undefined;
+  const orchMark = () => { orch.lastProgress = Date.now(); };
+  const orchStatus = (txt: string) => { try { uiCtx?.ui?.setStatus?.("relay-orch", txt || undefined); } catch { /* ignore */ } };
+  const unstick = (reason: string, notify = true) => {
+    if (!slug) return "No active Relay feature";
+    const finished = orch.wakeWho;
+    orch.retries++;
+    orch.wakeAt = 0; orch.warned = false; orchMark();
+    try { uiCtx?.abort?.(); } catch { /* ignore */ }
+    orchStatus("");
+    if (notify) uiCtx?.ui?.notify?.(`Relay watchdog: ${reason}; aborted the turn and re-injected the continue prompt (retry ${orch.retries})`, "warning");
+    setTimeout(() => { try { pi.sendUserMessage(orchReinject(slug!, finished)); } catch { /* session gone */ } }, 1500);
+    return `aborted the orchestrator turn (${reason}); re-injecting continue prompt`;
+  };
+  const orchTick = () => {
+    if (!slug || !uiCtx) return;
+    let busy = orch.busy;
+    try { busy = !uiCtx.isIdle(); } catch { /* keep tracked value */ }
+    const c = (orchConfig as any)(configOf(rootOf(uiCtx)));
+    const d = (orchDecision as any)({ now: Date.now(), busy, lastProgress: orch.lastProgress, toolsRunning: orch.toolsRunning, wakeAt: orch.wakeAt, retries: orch.retries }, c);
+    if (d.action === "warn") { if (!orch.warned) { orch.warned = true; orchStatus(`⚠ orchestrator stalled: ${d.reason}`); uiCtx.ui?.notify?.(`Relay: ${d.reason}. The watchdog will abort and re-inject soon; /relay-unstick does it now.`, "warning"); } }
+    else if (d.action === "abort") unstick(d.reason);
+    else if (d.action === "escalate") {
+      orch.wakeAt = 0; orchMark();
+      orchStatus("⚠ orchestrator hung; needs you");
+      uiCtx.ui?.notify?.(`Relay: ${d.reason}; ${orch.retries} automatic retries did not help. Run /relay-unstick to retry once more, or check the model/provider and use --resume.`, "error");
+      try { uiCtx.abort?.(); } catch { /* ignore */ }
+    } else if (orch.warned && !orch.wakeAt) { orch.warned = false; orchStatus(""); }
+  };
+  for (const ev of ["turn_start", "message_start", "message_update", "turn_end"] as const) pi.on(ev as any, async () => { orchMark(); });
+  pi.on("agent_start" as any, async () => { orch.busy = true; orchMark(); orch.wakeAt = 0; orch.warned = false; orchStatus(""); });
+  pi.on("agent_end" as any, async () => { orch.busy = false; orchMark(); orch.retries = 0; orchStatus(""); });
+  pi.on("tool_execution_start" as any, async () => { orch.toolsRunning++; orchMark(); });
+  pi.on("tool_execution_end" as any, async () => { orch.toolsRunning = Math.max(0, orch.toolsRunning - 1); orchMark(); });
+  // Test hook: simulate a model request that hangs (once) until the watchdog aborts the turn.
+  let testHung = false;
+  if (process.env.RELAY_TEST_HANG_AFTER_BATCH) {
+    pi.on("before_provider_request" as any, async () => {
+      if (testHung || !orch.wakeWho) return;
+      testHung = true;
+      const r0 = orch.retries;
+      await new Promise<void>((res) => { const iv = setInterval(() => { if (orch.retries !== r0) { clearInterval(iv); res(); } }, 200); });
+    });
+  }
+  const orchPollMs = () => Number(process.env.RELAY_ORCH_POLL_MS) || 15_000;
+  pi.registerCommand("relay-unstick", {
+    description: "Abort a stuck orchestrator turn and tell it to continue from the on-disk state",
+    handler: async (_a: string, ctx: any) => { uiCtx = ctx; orch.retries = 0; ctx.ui.notify(unstick("requested by user", false), "info"); },
+  });
+  pi.registerCommand("relay-abort", {
+    description: "Abort the current orchestrator turn without re-injecting anything",
+    handler: async (_a: string, ctx: any) => { try { ctx.abort(); } catch { /* ignore */ } orch.wakeAt = 0; orchStatus(""); ctx.ui.notify("Orchestrator turn aborted. Say what to do next, or /relay-resume.", "info"); },
   });
 
   const openWatch = async (ctx: any, focus?: string) => {

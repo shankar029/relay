@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.3
+
+Orchestrator availability, after a user report: a `/relay-init` repo scout finished, yet the orchestrator stayed on "Working" (baseline timer 1209:22), slash commands only queued, and only Esc/Ctrl+C helped.
+
+- Root cause found (reproduced in isolation): the extension ran baseline, verifier-install and `relay_checks` commands with `spawnSync`, which blocks the whole pi process (UI timers, slash commands, status line) for as long as the command runs, up to 5-10 min per check; a hung command also keeps its process tree alive. Those calls are now async (`runShell` in `lib/init.mjs`, tree-kill on timeout), so the event loop stays free. A hung model request was the second, independent way to wedge the turn and had no watchdog.
+- New orchestrator watchdog (`lib/orchwatch.mjs`, config `orchestrator.{warnMinutes: 2, abortMinutes: 4, modelIdleMinutes: 5, maxRetries: 2}` in `relay.config.json`): warns in the status line when a finished worker's result has not been consumed; aborts the turn and re-injects a "read the report from disk and continue" prompt when the wake-up is unconsumed for `abortMinutes` or the model has produced no events (and no tool is running) for `modelIdleMinutes`; after `maxRetries` automatic aborts it escalates to the human instead of looping.
+- New commands `/relay-unstick` (abort the turn and re-inject continue) and `/relay-abort` (abort only).
+- Test hook `RELAY_TEST_HANG_AFTER_BATCH=1` (with `RELAY_ORCH_POLL_MS`) simulates one hung model request after a worker finishes.
+- Measured live (pi RPC, claude-sonnet-5.5, thresholds shortened to modelIdle 36 s; one run): the simulated hang began at 06:46:33, the watchdog aborted at 06:47:09 (36 s), the continue prompt was re-injected and the orchestrator completed the task 5 s later. Unit tests: 8 new (decision logic, retry bound, async `runShell` keeps the event loop ticking and kills on timeout); 134 total.
+- Not verified: the 2-min warn path live (unit-tested only); behaviour in the interactive TUI (RPC mode only); whether pi itself queues commands during a streaming turn independently of a blocked event loop (not reproduced; slash commands are registered handlers and the blocked loop explains the report); a real provider timeout (ETIMEDOUT) rather than the simulated hang; `--resume` after an abort (the re-injected prompt uses the same on-disk `harness_state open` path as `/relay-resume`, not separately exercised).
+
 ## 0.6.2
 
 Fixes found while live-verifying the 0.6.1 gaps (taskhub workspace, orchestrator claude-sonnet-5.5, specialists gpt-6.1-sol, one run each; observations, not benchmarks).
