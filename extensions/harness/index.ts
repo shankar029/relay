@@ -30,6 +30,7 @@ import { autonomyLevel, requiredApprovals } from "../../lib/autonomy.mjs";
 import { addUsage, budgetProblem, budgetWarning } from "../../lib/budget.mjs";
 import { stallConfig, stallState } from "../../lib/stall.mjs";
 import { orchConfig, orchDecision, reinjectPrompt as orchReinject } from "../../lib/orchwatch.mjs";
+import { situation } from "../../lib/situation.mjs";
 import * as DR from "../../lib/docreview.mjs";
 import { laneProblem, reviewLenses, mergeResearch, consolidateReview, addWaiver, reviewRerun, reviewChangedFiles, priorReviewBrief, LENS_CHECKLISTS } from "../../lib/fanout.mjs";
 // @ts-ignore
@@ -208,10 +209,10 @@ export default function (pi: ExtensionAPI) {
     name: "harness_state",
     label: "Harness state",
     description:
-      "Read/modify .ai/<slug>/state.json safely (atomic, schema-validated). Actions: init, open, get, set_phase (content-gated; 'done' is refused), pr_draft (text=summary, name=title, symptom=caveats one per line; writes pr.md), finalize (phase pr -> secret scan, commit .ai/<slug>, done; does not push: use relay_pr after it), step, counter, approval (only 'pending'), slice, checks, question, answer, artifact, lesson_add, lessons_for, unlock, docreview_lenses (name=spec|design: lanes for relay-doc-reviewer), docreview_consolidate (name=doc; counts a round, cap docReview.maxRounds), docreview_resolve (name=doc, text=JSON [{id,action:fix|contest|escalate|decline,justification,evidence?}]), docreview_close (name=doc, status=accept|skip, text=reason).",
+      "Read/modify .ai/<slug>/state.json safely (atomic, schema-validated). Actions: init, open, get, status (read-only situation snapshot: running/pending/blocked + recommended next action; never launches anything), set_phase (content-gated; 'done' is refused), pr_draft (text=summary, name=title, symptom=caveats one per line; writes pr.md), finalize (phase pr -> secret scan, commit .ai/<slug>, done; does not push: use relay_pr after it), step, counter, approval (only 'pending'), slice, checks, question, answer, artifact, lesson_add, lessons_for, unlock, docreview_lenses (name=spec|design: lanes for relay-doc-reviewer), docreview_consolidate (name=doc; counts a round, cap docReview.maxRounds), docreview_resolve (name=doc, text=JSON [{id,action:fix|contest|escalate|decline,justification,evidence?}]), docreview_close (name=doc, status=accept|skip, text=reason).",
     promptSnippet: "Change Relay run state (never edit state.json by hand)",
     parameters: Type.Object({
-      action: StringEnum(["init", "open", "get", "set_phase", "pr_draft", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
+      action: StringEnum(["init", "open", "get", "status", "set_phase", "pr_draft", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
       slug: Type.Optional(Type.String()),
       requirement: Type.Optional(Type.String()),
       phase: Type.Optional(Type.String()),
@@ -318,10 +319,12 @@ export default function (pi: ExtensionAPI) {
           try { report.dirty = git(cwd, "status", "--porcelain").split("\n").filter(Boolean); } catch { report.dirty = ["(git unavailable)"]; }
           for (const rn of Object.keys(state.workspace?.repos || {})) { try { report.dirty.push(...git(path.join(cwd, rn), "status", "--porcelain").split("\n").filter(Boolean).map((l: string) => `${rn}: ${l}`)); } catch { /* repo worktree missing */ } }
           if (state.workspace) report.workspace = { root: state.workspace.root, repos: Object.keys(state.workspace.repos) };
+          try { report.situation = situationFor(cwd)?.text; } catch { /* optional */ }
           return text(JSON.stringify(report, null, 2), report);
         }
         if (!slug) return text("error: no active feature; call init or open first");
         if (p.action === "get") return text(fs.readFileSync(stateFile(cwd), "utf8"));
+        if (p.action === "status") { const s = situationFor(cwd); return text(s ? s.text : "error: state unreadable", s); }
         if (p.action === "merge_research") {
           const r = (mergeResearch as any)(cwd, featureDir(), p.text || "");
           return text(r.ok ? `research.md merged from topics: ${r.topics.join(", ")}` : `error: ${r.error}`);
@@ -1240,6 +1243,33 @@ export default function (pi: ExtensionAPI) {
       try { uiCtx.abort?.(); } catch { /* ignore */ }
     } else if (orch.warned && !orch.wakeAt) { orch.warned = false; orchStatus(""); }
   };
+  // Deterministic snapshot of the run + the single recommended next action; injected on every wake-up and served by harness_state status.
+  const situationFor = (cwd: string): any => {
+    const { state } = S.loadState(stateFile(cwd), schema("state"));
+    if (!state) return null;
+    let plan: any = null;
+    try { plan = readJson(path.join(cwd, featureDir(), "plan.json")); } catch { /* no plan yet */ }
+    const nextPhase = S.PHASES[S.PHASES.indexOf(state.phase) + 1];
+    let problems: string[] = [];
+    if (nextPhase && nextPhase !== "done") {
+      try {
+        problems = phaseRequires(nextPhase, featureDir()).filter((f: string) => !fs.existsSync(path.join(cwd, f))).map((f: string) => `missing ${f}`);
+        const cg = checkGate(cwd, state);
+        problems.push(...(phaseProblems as any)({ lessons: (loadLessons as any)(cwd), phase: nextPhase, cwd, featureDir: featureDir(), state, schemas: gateSchemas(), threshold: satThreshold(cwd), requiredApprovals: (requiredApprovals as any)(configOf(cwd)), requiredChecks: cg.required, head: cg.head, docReview: DR.docReviewConfig(configOf(cwd), "spec").enabled }), ...cg.extra);
+      } catch (e: any) { problems.push(`gate check failed: ${e.message}`); }
+    }
+    const jobs = reconcileJobs(readJobs(runtimeDir(cwd, slug!))) as any[];
+    const bs = [...batches.entries()].map(([id, b]) => ({ id, desc: b.desc, startedAt: b.startedAt }));
+    return (situation as any)({ state, plan, jobs, now: Date.now(), next: { phase: nextPhase, problems }, batches: bs, wake: orch.wakeAt ? orch.wakeWho || "a worker batch" : "", autonomy: autonomyLevel(configOf(cwd)), prsOpen: Object.keys(state.prs || {}).length > 0 });
+  };
+  pi.on("before_agent_start" as any, async (_e: any, ctx: any) => {
+    if (IS_CHILD || !slug) return undefined;
+    try {
+      const s = situationFor(rootOf(ctx));
+      if (s) return { message: { customType: "relay-situation", content: s.text, display: false } };
+    } catch { /* never block a turn on the snapshot */ }
+    return undefined;
+  });
   for (const ev of ["turn_start", "message_start", "message_update", "turn_end"] as const) pi.on(ev as any, async () => { orchMark(); });
   pi.on("agent_start" as any, async () => { orch.busy = true; orchMark(); orch.wakeAt = 0; orch.warned = false; orchStatus(""); });
   pi.on("agent_end" as any, async () => { orch.busy = false; orchMark(); orch.retries = 0; orchStatus(""); });

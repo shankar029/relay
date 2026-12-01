@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.4
+
+Orchestrator prompt repair and situational awareness.
+
+- Prompt defects fixed: the workspace-mode paragraph in `skills/relay/SKILL.md` had swallowed backslash escapes (`elay/<slug>`, `elay_checks`, `iles.own/<TAB>ests/ead`); the same corruption (a TAB in `tiers.mid`) was also found in README.md. New `test/prompts.test.mjs` fails on control characters, TABs outside code fences, known-broken tokens, unlinked references, missing key rules, and cap wording that disagrees with the code.
+- Caps made consistent with the code (source of truth): the first consolidation is free, re-runs are counted by `review-rounds` (cap 2), new `major` findings become follow-ups from the 3rd consolidation, a re-run past the cap escalates to the user (`waive_review`); doc review cap 3, spec/design approval loops cap 3. The "3rd review round" wording is gone.
+- `concepts.md` is now an allowed orchestrator file; one escalation rule (always-human vs re-delegate, including a red baseline interactive vs unattended).
+- SKILL.md shrunk from 67 dense lines to a 54-line core plus on-demand `references/rules.md`, `doc-review.md`, `review-and-pr.md`, `workspace.md`; no rule dropped (key-rule test). It now documents `/relay-unstick`, `/relay-abort`, the watchdog and the re-injected "continue from disk" prompt.
+- New `lib/situation.mjs` and `harness_state action=status`: a deterministic, read-only snapshot (phase, workers with elapsed, batches, slices, interrupted work, loop counters vs caps, gate blockers for the next phase, pending approvals/questions, unconsumed worker result, stalled workers, usage) and one recommended `NEXT` action. It is injected before every orchestrator turn (user message, batch completion, resume, watchdog re-inject) through pi's `before_agent_start` hook, and included in the `open` report. Decision-loop section added to the prompt.
+- Measured: `npm run check` 151 tests pass (was 134).
+- Live (pi 0.78, orchestrator claude-sonnet-5.5, one tiny fixture, n=1 each): (a) a status question asked while a background implementor ran was answered in about 4 s ("about 43s in") with no tool call and nothing launched; on batch completion the orchestrator called `status` itself. (b) After stopping the session and starting a fresh pi with `--resume`, it called `open`, saw the merged slice and moved on unaided, reaching the spec approval dialog about 4.5 min later (I did not answer that dialog).
+- Observed weakness, partly fixed: after the first live run the orchestrator ended its turn after one phase advance; the prompt now says to re-check status and continue until NEXT is a wait kind (not re-measured live). The "tiny change skips phases" shortcut still conflicts with phase gates, which demand spec artefacts, so the orchestrator ran the spec-writer; unchanged and not fixed here.
+- Unverified: the Copilot port (instruction-only), multi-repo runs with the snapshot, the snapshot under a stalled worker or exhausted cap live, token-cost of the injected snapshot (text is capped by a test at 1200 characters for a small run).
+
 ## 0.6.3
 
 Orchestrator availability, after a user report: a `/relay-init` repo scout finished, yet the orchestrator stayed on "Working" (baseline timer 1209:22), slash commands only queued, and only Esc/Ctrl+C helped.
