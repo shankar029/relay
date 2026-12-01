@@ -29,7 +29,7 @@ A wake-up is any of: a user message, a background batch completion, a resume, or
 ## Setup
 1. Derive a kebab-case slug. `harness_state init` creates a dedicated git worktree (branch `relay/<slug>`, sibling dir `<repo>.relay-worktrees/<slug>`), `.ai/<slug>/` inside it, and the lock; the path is recorded in state.json. Pass `worktree: false` only if the user asks to run in place; `base` picks the base ref (default HEAD). On `--resume`, `harness_state open` re-attaches to the existing worktree and returns the situation. The user's own checkout is never modified. Workspace (multi-repo) mode: `references/workspace.md`.
 2. From then on all paths are inside the worktree: use absolute worktree paths in briefs. Write `requirement.md` verbatim from the user (plus clarifications).
-3. Scale effort: a tiny change (one file, no new behaviour, obvious fix) skips research/spec/design: record this in decisions.md, delegate one implementor slice, then checks, verifier, PR.
+3. Scale effort: there is no phase-skipping shortcut (the gates require spec, plan and evidence for every feature). For a small change keep every phase but make it minimal: one researcher without lanes, a short spec with one or two scenarios, `docreview_close skip` with a reason, a single-slice plan, then verify, review and PR.
 
 ## Workflow (set phase with `harness_state set_phase`; per-phase detail in `references/workflow.md`)
 0. **baseline**: `relay_checks` on the untouched repo; if red, apply the escalation rule. Run the init script if AGENTS.md defines one. Record commands in `state.checks`.

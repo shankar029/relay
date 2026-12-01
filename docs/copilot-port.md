@@ -1,6 +1,9 @@
 # Copilot port: plan and mapping
 
-Status: a first install path exists (`npm run install:copilot`, see the README "Copilot port" section). Agents, skill and a `preToolUse` guard hook are generated; the harness tools (`relay_*`) are NOT ported, so state, gates, test gate, budget and ownership revert are instruction-only on Copilot. The MCP-server option in the table below remains the route to full parity and is not built. Original plan follows.
+Status: a first install path exists (`npm run install:copilot`, see the README "Copilot port" section). Agents, skill and a `preToolUse` guard hook are generated; the harness tools (`relay_*`) are NOT ported.
+
+**Enforced on Copilot** (by `scripts/copilot-guard.mjs` / `lib/copilot.mjs`, fail-closed): per-role write guards, holdout read blocks, and the relay-doc-reviewer read/spawn restrictions the hook can see in a tool call.
+**Instruction-only on Copilot** (no code stops a violation): phase gates (`set_phase`), the required-checks and evidence gates (including the evidence audit), counters and loop caps, approvals (`relay_approval`), the situation snapshot and orchestrator watchdog, stall detection and budgets, ownership revert, PR text lint and `relay_pr`. The MCP-server option below remains the route to full parity and is not built. Original plan follows.
 
 
 Goal: run Relay under GitHub Copilot (CLI / app) in addition to pi, keeping `lib/*.mjs`, `schemas/`, `agents/*.md`, `skills/relay/` as the single source of truth. Only the thin host adapter (`extensions/harness/`) is pi-specific.

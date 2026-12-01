@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.5
+
+Offline-verified subset of the open-items sweep. `npm run check`: 153 tests pass (151 before), tsc clean.
+
+- Evidence audit: evidence files under 20 bytes are rejected at the verify gate; at `pr_draft`, passing scenarios whose evidence never names the scenario/item, or is older than the last code change, produce "Evidence audit" caveats in the PR text (soft warnings). Covered by `test/evidence.test.mjs`.
+- Removed the "tiny change skips phases" shortcut from the prompt (it conflicted with the phase gates); small changes now run every phase minimally.
+- `docs/copilot-port.md` now lists exactly which gates are enforced on Copilot (guard hook) and which are instruction-only.
+
+Not done / unverified in this release (no live runs were performed): continue-until-wait live re-measurement, implementor-driven verifier fix loop, multi-repo snapshot with stall kill and exhausted cap, real `relay_pr` against GitHub, ETIMEDOUT/TUI watchdog warn/`--resume` after abort, POSIX process-group kill, doc-review over-specification measurement. The evidence audit is heuristic (text match and mtime) and has not been exercised on a real verifier run.
 ## 0.6.4
 
 Orchestrator prompt repair and situational awareness.

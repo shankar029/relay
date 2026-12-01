@@ -21,7 +21,7 @@ import { scanText, maskText } from "../../lib/secrets.mjs";
 // @ts-ignore
 import { ensureWorktree, findWorktree, excludeHarnessFiles, branchFor, repoTop } from "../../lib/worktree.mjs";
 // @ts-ignore
-import { phaseProblems, renderPr, uncitedClaims } from "../../lib/gates.mjs";
+import { phaseProblems, renderPr, uncitedClaims, evidenceWarnings } from "../../lib/gates.mjs";
 // @ts-ignore
 import { holdoutAccessProblem, holdoutResultProblems } from "../../lib/holdout.mjs";
 // @ts-ignore
@@ -407,6 +407,13 @@ export default function (pi: ExtensionAPI) {
               const fe = readJson(path.join(cwd, featureDir(), "features.json"));
               const probs = (phaseProblems as any)({ phase: "pr", cwd, featureDir: featureDir(), state: st, schemas: gateSchemas(), threshold: satThreshold(cwd), requiredApprovals: (requiredApprovals as any)(configOf(cwd)), requiredChecks: checkGate(cwd, st).required, head: null });
               if (probs.length) throw new Error(`cannot draft PR:\n- ${probs.join("\n- ")}`);
+              let evWarn: string[] = [];
+              try {
+                const fe2 = readJson(path.join(cwd, featureDir(), "features.json"));
+                const ct = Number(git(cwd, "log", "-1", "--format=%ct", "--", ".", `:(exclude)${featureDir()}`)) * 1000 || 0;
+                evWarn = (evidenceWarnings as any)(cwd, featureDir(), fe2, ct);
+              } catch { /* best effort audit */ }
+              if (evWarn.length) p.symptom = `${p.symptom || ""}\nEvidence audit: ${evWarn.join("; ")}`.trim();
               const unc = (uncitedClaims as any)(`${p.text || ""}\n${p.symptom || ""}`);
               if (unc.length) throw new Error(`cannot draft PR: these lines state measured results without citing an evidence file (add the backticked path, e.g. \`${featureDir()}/evidence/<file>\`, or drop the number):\n- ${unc.join("\n- ")}`);
               const ev = path.join(cwd, featureDir(), "evidence");
