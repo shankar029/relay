@@ -39,7 +39,7 @@ test("lanes are <doc>-<lens>; the lane set is validated and shares the fan-out c
 });
 
 test("config: lenses restricted to known ones, default cap 3, can be disabled", () => {
-  assert.deepEqual(docReviewConfig({}, "spec"), { enabled: true, maxRounds: 3, lenses: DOC_LENSES.spec });
+  assert.deepEqual(docReviewConfig({}, "spec"), { enabled: true, maxRounds: 5, lenses: DOC_LENSES.spec });
   const c = docReviewConfig({ docReview: { enabled: false, maxRounds: 2, lenses: { spec: ["critic", "bogus"] } } }, "spec");
   assert.deepEqual([c.enabled, c.maxRounds, c.lenses], [false, 2, ["critic"]]);
 });

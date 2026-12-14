@@ -54,8 +54,8 @@ test("review caps in prompts match the code", async () => {
   const fan = fs.readFileSync(path.join(root, "lib/fanout.mjs"), "utf8");
   assert.match(fan, /FOLLOWUP_AFTER_ROUND\s*=\s*2/);
   const idx = fs.readFileSync(path.join(root, "extensions/harness/index.ts"), "utf8");
-  assert.match(idx, /maxRounds: 2/);
+  assert.match(idx, /maxRounds: capsOf\(cfg\)\.review/);
   const refs = fs.readFileSync(path.join(root, "skills/relay/references/review-and-pr.md"), "utf8");
-  assert.match(refs, /cap 2/);
+  assert.match(refs, /default cap 4/);
   assert.doesNotMatch(fs.readFileSync(path.join(root, "skills/relay/SKILL.md"), "utf8"), /3rd review round/);
 });

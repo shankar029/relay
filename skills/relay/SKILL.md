@@ -36,12 +36,12 @@ A wake-up is any of: a user message, a background batch completion, a resume, or
 1. **requirement**: capture and size it. For a large or ambiguous feature also write a short `concepts.md` (problem, key concepts, 2-3 approaches with trade-offs). Present options, never pick architecture for the user.
 2. **research**: small: ONE `relay-researcher` (no lane) writing `research.md`. Otherwise 2-4 topics in ONE `parallel` call, `lane: <topic>` each (read-only, claims cited `file:line`). Then `merge_research` with `text` = conflicts-and-gaps. Spot-check at least 3 cited claims; re-run a topic once if any is wrong. Put clarifying questions to the user (`harness_state question`).
 3. **spec**: `relay-spec-writer`; validate features.json; then the spec doc review (`references/doc-review.md`).
-4. **spec-approval**: `relay_approval`; on rejection loop to 3 (counter `spec-rounds`, cap 3).
+4. **spec-approval**: `relay_approval`; on rejection loop up to the cap (counter `spec-rounds`, default 5).
 5. **design**: `relay-architect`; validate plan.json.
-6. **design-review**: doc review for `design`, then compare design.md to spec.md (counter `design-rounds`, cap 3), then `relay_approval`.
+6. **design-review**: doc review for `design`, then compare design.md to spec.md (counter `design-rounds`, default cap 5), then `relay_approval`.
 7. **implement**: per slice in plan order; parallel only for a proven independent wave; `relay_checks` after each slice (`references/review-and-pr.md`).
-8. **verify**: `relay-verifier`; failures back to implementors with evidence (counter `verify-rounds`, cap 3).
-9. **review**: checks green, parallel lens reviewers, `consolidate_review`; review-rounds cap 2, then escalate (`references/review-and-pr.md`).
+8. **verify**: `relay-verifier`; failures back to implementors with evidence (counter `verify-rounds`, default cap 6; the harness bumps it when a verifier finishes).
+9. **review**: checks green, parallel lens reviewers, `consolidate_review`; review-rounds default cap 4, then escalate; `verify_fix` re-checks fixed blockers for free (`references/review-and-pr.md`).
 10. **pr**: `pr_draft`, `finalize`, `relay_pr plan` / `open` (`references/review-and-pr.md`). Never push or run `gh pr create` yourself.
 
 ## References (load on demand)

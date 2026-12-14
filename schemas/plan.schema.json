@@ -39,6 +39,7 @@
         "repo": { "type": "string", "description": "workspace plans: the single repo this slice changes; files.own/tests globs are then prefixed with it" },
         "title": { "type": "string" },
         "features": { "type": "array", "items": { "type": "string" } },
+        "kind": { "enum": ["feature", "baseline"], "description": "baseline = tooling/baseline-repair slice: no spec items, relaxed test rule" },
         "files": {
           "type": "object",
           "required": ["own"],

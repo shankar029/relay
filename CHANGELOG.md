@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+From production feedback on a 15-slice, 2-repo run. All items below are unit-tested; none were exercised in a live pi run in this release.
+
+- **Caps raised and configurable** (`relay.config.json` `caps`): doc review 5, spec/design approval 5, impl per slice 4, verify 6, review 4. Escalation at the cap is unchanged. New no-progress safeguard: the same blocking findings repeating for 3 consecutive rounds return `escalate` (review and doc review).
+- **Fix passes (A1):** a fix-pass implementor (slice already merged/failed) may touch files cited by open blocker/major findings. `harness_state extend_ownership` widens a slice without a re-plan and records it in decisions.md. Slices with `kind: "baseline"` skip the spec-item/test rules.
+- **`verify_fix` (A2):** re-checks only earlier blocking findings, does not count against the review cap, marks findings resolved with a commit (validated: finding is open, commit exists and touches the cited file). A lens that is re-run and re-reports a finding overrides the resolution.
+- **Spec lessons (A3):** distinctive-term matching (generic words excluded, one rare term required), gate only at spec approval, `lesson_resolve` retires a lesson with a fixing commit.
+- **Counters (A15):** `verify-rounds` is now bumped by the harness when a verifier finishes; `consolidate_review` reports both the consolidation round and `reReviewRounds n/cap`; failed consolidation refunds the counter.
+- **Reliability (C):** `state.json` rename retries EPERM/EBUSY with backoff; `repair` action (also run on `open`) marks interrupted slices/steps done when their commit or report already exists; answered questions are cleared by fuzzy match; `waive_review` always returns a result; bash guard ignores `>` and `/` inside quoted arguments and allows `.ai/attachments/`; `generated` globs plus count-and-directory summaries of harness reverts.
+- **Not done / unverified:** WIP scratch refs instead of stashes (C9) are NOT implemented (stashes remain); the shell parser is a quote-aware improvement, not a full shell grammar; relative `../.ai` handling was not changed beyond the attachments allowance; no live run, so no measured round counts or tokens. Tests: 163 pass (153 before). v0.7.1 items are pending.
+
 ## 0.6.5
 
 Offline-verified subset of the open-items sweep. `npm run check`: 153 tests pass (151 before), tsc clean.

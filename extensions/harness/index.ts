@@ -25,14 +25,18 @@ import { phaseProblems, renderPr, uncitedClaims, evidenceWarnings } from "../../
 // @ts-ignore
 import { holdoutAccessProblem, holdoutResultProblems } from "../../lib/holdout.mjs";
 // @ts-ignore
-import { loadLessons, recordLessons } from "../../lib/speclessons.mjs";
+import { loadLessons, recordLessons, resolveLesson } from "../../lib/speclessons.mjs";
+import { capsOf, capFor, noProgress } from "../../lib/caps.mjs";
+import { addExtension, ownedFor } from "../../lib/ownership.mjs";
+import { reconcile, matchQuestion } from "../../lib/repair.mjs";
+import { summarizeReverts } from "../../lib/generated.mjs";
 import { autonomyLevel, requiredApprovals } from "../../lib/autonomy.mjs";
 import { addUsage, budgetProblem, budgetWarning } from "../../lib/budget.mjs";
 import { stallConfig, stallState } from "../../lib/stall.mjs";
 import { orchConfig, orchDecision, reinjectPrompt as orchReinject } from "../../lib/orchwatch.mjs";
 import { situation } from "../../lib/situation.mjs";
 import * as DR from "../../lib/docreview.mjs";
-import { laneProblem, reviewLenses, mergeResearch, consolidateReview, addWaiver, reviewRerun, reviewChangedFiles, priorReviewBrief, LENS_CHECKLISTS } from "../../lib/fanout.mjs";
+import { laneProblem, reviewLenses, mergeResearch, consolidateReview, addWaiver, reviewRerun, reviewChangedFiles, openBlocking, resolveFindings, priorReviewBrief, LENS_CHECKLISTS } from "../../lib/fanout.mjs";
 // @ts-ignore
 import { stashPartialWork, enforceOwnership, quarantineStrays, commitArtefacts, addSliceWorktree, commitSliceLeftovers, mergeSlices, removeSliceWorktree, changedSince } from "../../lib/gitflow.mjs";
 const S: any = S_;
@@ -209,10 +213,10 @@ export default function (pi: ExtensionAPI) {
     name: "harness_state",
     label: "Harness state",
     description:
-      "Read/modify .ai/<slug>/state.json safely (atomic, schema-validated). Actions: init, open, get, status (read-only situation snapshot: running/pending/blocked + recommended next action; never launches anything), set_phase (content-gated; 'done' is refused), pr_draft (text=summary, name=title, symptom=caveats one per line; writes pr.md), finalize (phase pr -> secret scan, commit .ai/<slug>, done; does not push: use relay_pr after it), step, counter, approval (only 'pending'), slice, checks, question, answer, artifact, lesson_add, lessons_for, unlock, docreview_lenses (name=spec|design: lanes for relay-doc-reviewer), docreview_consolidate (name=doc; counts a round, cap docReview.maxRounds), docreview_resolve (name=doc, text=JSON [{id,action:fix|contest|escalate|decline,justification,evidence?}]), docreview_close (name=doc, status=accept|skip, text=reason).",
+      "Read/modify .ai/<slug>/state.json safely (atomic, schema-validated). Actions: init, open, repair, verify_fix, extend_ownership, lesson_resolve, get, status (read-only situation snapshot: running/pending/blocked + recommended next action; never launches anything), set_phase (content-gated; 'done' is refused), pr_draft (text=summary, name=title, symptom=caveats one per line; writes pr.md), finalize (phase pr -> secret scan, commit .ai/<slug>, done; does not push: use relay_pr after it), step, counter, approval (only 'pending'), slice, checks, question, answer, artifact, lesson_add, lessons_for, unlock, docreview_lenses (name=spec|design: lanes for relay-doc-reviewer), docreview_consolidate (name=doc; counts a round, cap docReview.maxRounds), docreview_resolve (name=doc, text=JSON [{id,action:fix|contest|escalate|decline,justification,evidence?}]), docreview_close (name=doc, status=accept|skip, text=reason).",
     promptSnippet: "Change Relay run state (never edit state.json by hand)",
     parameters: Type.Object({
-      action: StringEnum(["init", "open", "get", "status", "set_phase", "pr_draft", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
+      action: StringEnum(["init", "open", "get", "status", "set_phase", "pr_draft", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "verify_fix", "extend_ownership", "lesson_resolve", "repair", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
       slug: Type.Optional(Type.String()),
       requirement: Type.Optional(Type.String()),
       phase: Type.Optional(Type.String()),
@@ -300,6 +304,9 @@ export default function (pi: ExtensionAPI) {
           const report: any = { phase: state.phase, worktree: state.worktree ? { ...state.worktree, path: cwd } : null, hashMismatches: S.verifyArtifacts(state, cwd), runningSteps: [], missingCommits: [], pendingQuestions: state.pendingQuestions, pendingApprovals: [] };
           report.resumedFrom = state.paused ? { ...state.paused } : (lk as any).dead ? { reason: "previous session died (stale lock taken over)" } : undefined;
           report.interrupted = S.markInterrupted(state, state.paused ? "paused" : "interrupted (session died)");
+          report.repaired = (reconcile as any)(state, cwd, featureDir(), (c: string, repo?: string) => { try { git(repo ? path.join(cwd, repo) : cwd, "merge-base", "--is-ancestor", c, "HEAD"); return true; } catch { return false; } });
+          report.interrupted = report.interrupted.filter((l: string) => { const [k, id] = l.split(":"); return (k === "slice" ? state.slices[id] : state.steps[id])?.status === "interrupted"; });
+          if (!report.repaired.length) delete report.repaired;
           for (const [id, s] of Object.entries<any>(state.steps)) if (s.status === "interrupted") report.runningSteps.push(id);
           if (report.interrupted.length) {
             // a killed worker may have left partial writes in the feature worktree; park them so the re-run starts clean
@@ -323,6 +330,10 @@ export default function (pi: ExtensionAPI) {
           return text(JSON.stringify(report, null, 2), report);
         }
         if (!slug) return text("error: no active feature; call init or open first");
+        if (p.action === "repair") {
+          const done: string[] = withState(cwd, (st: any) => (reconcile as any)(st, cwd, featureDir(), (c: string, repo?: string) => { try { git(repo ? path.join(cwd, repo) : cwd, "merge-base", "--is-ancestor", c, "HEAD"); return true; } catch { return false; } })) as string[];
+          return text(done.length ? `repaired:\n- ${done.join("\n- ")}` : "nothing to repair (no interrupted step/slice has completed outputs)");
+        }
         if (p.action === "get") return text(fs.readFileSync(stateFile(cwd), "utf8"));
         if (p.action === "status") { const s = situationFor(cwd); return text(s ? s.text : "error: state unreadable", s); }
         if (p.action === "merge_research") {
@@ -336,22 +347,46 @@ export default function (pi: ExtensionAPI) {
           const changed: string[] = st0.workspace
             ? Object.entries<any>(st0.workspace.repos).flatMap(([rn, ri]) => ((reviewChangedFiles as any)(path.join(cwd, rn), ri.baseSha || ri.base, defaultBranch(path.join(cwd, rn))) as string[]).map((f) => `${rn}/${f}`))
             : (reviewChangedFiles as any)(cwd, st0.worktree?.base, defaultBranch(cwd));
-          return text(JSON.stringify({ lenses: (reviewLenses as any)(cfg, changed), maxRounds: 2 }));
+          return text(JSON.stringify({ lenses: (reviewLenses as any)(cfg, changed), maxRounds: capsOf(cfg).review }));
         }
         if (p.action === "waive_review") {
           // the only sanctioned way to accept a blocking finding: explicit human confirmation, recorded and shown in review.md
           if (!ctx.hasUI) return text("error: waive_review needs the human to confirm (no UI available)");
           const cit = String(p.text || ""), why = String(p.message || "");
-          if (!(await ctx.ui.confirm("Waive review finding?", `${cit}\n\nReason: ${why}\n\nThe finding stays in review.md marked WAIVED and is listed as a caveat.`))) return text("waiver declined by the user");
+          let okc = false;
+          try { okc = await ctx.ui.confirm("Waive review finding?", `${cit}\n\nReason: ${why}\n\nThe finding stays in review.md marked WAIVED and is listed as a caveat.`); } catch (e: any) { return text(`error: waiver confirmation failed (${e?.message || e}); nothing was recorded, retry`); }
+          if (!okc) return text("waiver declined by the user (nothing recorded)");
           const w: any = (addWaiver as any)(cwd, featureDir(), cit, why);
-          return text(w.ok ? `waived ${w.key}; re-run consolidate_review (no lenses argument) to apply it` : `error: ${w.error}`);
+          return text(w.ok ? `waiver recorded for ${w.key} (reason: ${why}); now run consolidate_review (no lenses argument) to apply it` : `error: ${w.error}`);
         }
         if (p.action === "consolidate_review") {
           const want = p.text ? String(p.text).split(",").map((s) => s.trim()).filter(Boolean) : null;
-          const gate: any = withState(cwd, (st: any) => (reviewRerun as any)(st, want));
+          const caps = capsOf(configOf(cwd));
+          const gate: any = withState(cwd, (st: any) => (reviewRerun as any)(st, want, caps.review));
           if (!gate.ok) return text(`error: ${gate.error}`);
           const r = (consolidateReview as any)(cwd, featureDir(), schema("review-lens"), want);
-          return text(r.ok ? JSON.stringify(r) : `error: ${r.error}`);
+          if (!r.ok) { if (gate.round) withState(cwd, (st: any) => { st.counters["review-rounds"].count -= 1; }); return text(`error: ${r.error}`); }
+          const np: any = noProgress(cwd, featureDir(), "review", (openBlocking as any)(cwd, featureDir()).map((f: any) => f.citation), caps.noProgress);
+          const rr = withState(cwd, (st: any) => st.counters["review-rounds"]) as any;
+          return text(JSON.stringify({ ...r, consolidation: r.round, reReviewRounds: `${rr?.count ?? 0}/${rr?.cap ?? caps.review}`, ...(np.stalled ? { escalate: np.message } : {}) }));
+        }
+        if (p.action === "verify_fix") {
+          // targeted re-check of earlier blocking findings: free (not counted against the review cap)
+          if (!p.text) return text(JSON.stringify({ openBlocking: (openBlocking as any)(cwd, featureDir()), next: "delegate a relay-reviewer to verify ONLY these findings against the fix commits; then call verify_fix with text=JSON [{citation, commit}] for each confirmed fix, then consolidate_review (no lenses)" }));
+          let items: any; try { items = JSON.parse(p.text); } catch { return text("error: text must be JSON [{citation, commit}]"); }
+          const r: any = (resolveFindings as any)(cwd, featureDir(), Array.isArray(items) ? items : []);
+          if (!r.ok) return text(`error: ${r.error}`);
+          const c = (consolidateReview as any)(cwd, featureDir(), schema("review-lens"), null);
+          return text(c.ok ? JSON.stringify({ resolved: r.resolved, ...c }) : `resolved recorded; consolidate failed: ${c.error}`);
+        }
+        if (p.action === "extend_ownership") {
+          let a: any; try { a = JSON.parse(p.text || ""); } catch { return text("error: text must be JSON {slice, globs:[...], reason}"); }
+          const r: any = (addExtension as any)(cwd, featureDir(), a.slice, a.globs, a.reason);
+          return text(r.ok ? `ownership of ${a.slice} extended: ${r.globs.join(", ")} (recorded in decisions.md)` : `error: ${r.error}`);
+        }
+        if (p.action === "lesson_resolve") {
+          const r: any = (resolveLesson as any)(cwd, p.name || p.text, p.commit);
+          return text(r.ok ? `lesson ${r.id} retired` : `error: ${r.error}`);
         }
         if (p.action.startsWith("docreview_")) {
           const doc = String(p.name || "");
@@ -363,7 +398,9 @@ export default function (pi: ExtensionAPI) {
             if (!gate.ok) return text(`error: ${gate.error}`);
             const r: any = DR.consolidateDocReview(cwd, featureDir(), doc, schema("docreview-lens"), { lenses: dcfg.lenses, round: gate.round, config: dcfg });
             if (!r.ok) withState(cwd, (st: any) => { st.counters[`docreview-${doc}`].count -= 1; });
-            return text(r.ok ? JSON.stringify(r) : `error: ${r.error}`);
+            let np: any = { stalled: false };
+            if (r.ok) { try { const cj = readJson(path.join(cwd, featureDir(), "reports", `docreview-${doc}-consolidated.json`)); np = noProgress(cwd, featureDir(), `docreview-${doc}`, (cj.findings || []).filter((f: any) => (f.severity === "blocker" || f.severity === "major") && !f.settled).map((f: any) => f.key), capsOf(configOf(cwd)).noProgress); } catch { /* best effort */ } }
+            return text(r.ok ? JSON.stringify({ ...r, ...(np.stalled ? { escalate: np.message } : {}) }) : `error: ${r.error}`);
           }
           if (p.action === "docreview_resolve") {
             let ds: any; try { ds = JSON.parse(p.text || ""); } catch (e: any) { return text(`error: text must be a JSON array of decisions: ${e.message}`); }
@@ -454,8 +491,11 @@ export default function (pi: ExtensionAPI) {
               else S.finishStep(st, p.name, { status: p.status });
               return `step ${p.name} ${p.status}`;
             case "counter": {
-              const r = S.bump(st, p.name, p.cap);
-              return `${p.name}: ${r.count}/${r.cap}${r.exceeded ? " CAP EXCEEDED: escalate to the user" : ""}`;
+              const caps = capsOf(configOf(cwd));
+              const r = S.bump(st, p.name, p.cap ?? capFor(p.name, caps));
+              let np = "";
+              if (p.text) { const n: any = noProgress(cwd, featureDir(), p.name, String(p.text).split(/[\n;]/).map((s) => s.trim()).filter(Boolean), caps.noProgress); if (n.stalled) np = ` ${n.message}`; }
+              return `${p.name}: ${r.count}/${r.cap}${r.exceeded ? " CAP EXCEEDED: escalate to the user" : ""}${np}`;
             }
             case "approval":
               if (p.status !== "pending") throw new Error("only relay_approval can approve/reject; this action sets 'pending'");
@@ -467,7 +507,7 @@ export default function (pi: ExtensionAPI) {
             case "question":
               st.pendingQuestions.push(p.text); return "question queued";
             case "answer":
-              st.pendingQuestions = st.pendingQuestions.filter((q: string) => q !== p.text); return "question cleared";
+              st.pendingQuestions = st.pendingQuestions.filter((q: string) => !matchQuestion(q, p.text)); return "question cleared";
             case "artifact": {
               const abs = path.join(cwd, p.path);
               st.artifacts[p.name] = { path: posix(p.path), sha256: S.sha256File(abs) };
@@ -950,7 +990,8 @@ export default function (pi: ExtensionAPI) {
         if (t.agent === "relay-implementor") {
           const sl = plan.slices.find((s: any) => s.id === t.slice);
           if (!sl) return `error: unknown slice ${t.slice}. Set task.slice to one of: ${plan.slices.map((s: any) => s.id).join(", ")}`;
-          ownedGlobs = [...sl.files.own, ...(sl.tests || [])];
+          const fix = ["merged", "failed"].includes(readJson(stateFile(cwd)).slices?.[sl.id]?.status);
+          ownedGlobs = (ownedFor as any)(cwd, featureDir(), sl, { fixPass: fix });
         }
         const lf = path.join(cwd, ".ai", "lessons.md");
         const lessons = fs.existsSync(lf) ? lessonsFor(fs.readFileSync(lf, "utf8"), t.agent) : [];
@@ -986,7 +1027,7 @@ export default function (pi: ExtensionAPI) {
             if (e.length) return e;
             const cp = [...checkPlan(pl), ...(wsNames ? WS.checkWorkspacePlan(pl, wsNames) : [])];
             if (cp.length) return cp;
-            return pl.slices.flatMap((s: any) => testGate([...s.files.own, ...(s.tests || [])]).map(() => `slice ${s.id}: owns code but lists no test file; add its test file(s) (e.g. test/<name>.test.js) to slice.tests`));
+            return pl.slices.filter((s: any) => s.kind !== "baseline").flatMap((s: any) => testGate([...s.files.own, ...(s.tests || [])]).map(() => `slice ${s.id}: owns code but lists no test file; add its test file(s) (e.g. test/<name>.test.js) to slice.tests`));
           } catch (e: any) { return [`plan.json unreadable: ${e.message}`]; }
         };
         if (wsNames && t.agent === "relay-implementor" && !t.__wt) {
@@ -1004,7 +1045,7 @@ export default function (pi: ExtensionAPI) {
         const reverted: string[] = [];
         const allowedFile = (f: string) => f.startsWith(".ai/") || matchesAny(ownedGlobs, f);
         const testProblems = () => {
-          if (t.agent !== "relay-implementor") return [] as string[];
+          if (t.agent !== "relay-implementor" || plan.slices.find((s: any) => s.id === t.slice)?.kind === "baseline") return [] as string[];
           const ch = wsNames ? WS.changedSinceRepos(wcwd, taskHeads) : changedSince(wcwd, taskHead);
           return testGate([...ch].filter((f: string) => matchesAny(ownedGlobs, f)));
         };
@@ -1065,11 +1106,11 @@ export default function (pi: ExtensionAPI) {
           const outs = Array.from(new Set([...(t.outputs || []), ...required]));
           const outputs = outs.filter((f: string) => fs.existsSync(path.join(wcwd, f)))
             .map((f: string) => ({ path: posix(f), sha256: S.sha256File(path.join(wcwd, f)) }));
-          withState(cwd, (st: any) => S.finishStep(st, t.step, { status: ok ? "done" : "failed", outputs, error: ok ? undefined : (absent.length ? `missing outputs: ${absent.join(", ")}` : r.errorMessage || r.stderr.slice(-500)) }));
+          withState(cwd, (st: any) => { S.finishStep(st, t.step, { status: ok ? "done" : "failed", outputs, error: ok ? undefined : (absent.length ? `missing outputs: ${absent.join(", ")}` : r.errorMessage || r.stderr.slice(-500)) }); if (t.agent === "relay-verifier" && ok) S.bump(st, "verify-rounds", capsOf(configOf(cwd)).verify); return "ok"; });
         }
         prev[i] = r.output;
         const missNote = absent.length ? `\nMISSING REQUIRED OUTPUTS: ${absent.join(", ")}. Re-run this worker; do not proceed.` : "";
-        const xrepoNote = (t.agent === "relay-verifier" && wsNames && Object.keys(readJson(stateFile(cwd)).workspace?.repos || {}).length > 1 && !(fs.existsSync(path.join(wcwd, featureDir(), "evidence")) && fs.readdirSync(path.join(wcwd, featureDir(), "evidence")).some((n: string) => /^xrepo-/.test(n)))) ? `\nNO CROSS-REPO EVIDENCE: no evidence/xrepo-* file. Re-run the verifier with an explicit cross-repo scenario, or accept it only with a recorded blocked reason.` : "";        const revNote = reverted.length ? `\nHARNESS REVERTED out-of-ownership changes: ${[...new Set(reverted)].join(", ")}` : "";
+        const xrepoNote = (t.agent === "relay-verifier" && wsNames && Object.keys(readJson(stateFile(cwd)).workspace?.repos || {}).length > 1 && !(fs.existsSync(path.join(wcwd, featureDir(), "evidence")) && fs.readdirSync(path.join(wcwd, featureDir(), "evidence")).some((n: string) => /^xrepo-/.test(n)))) ? `\nNO CROSS-REPO EVIDENCE: no evidence/xrepo-* file. Re-run the verifier with an explicit cross-repo scenario, or accept it only with a recorded blocked reason.` : "";        const revNote = reverted.length ? `\nHARNESS REVERTED out-of-ownership changes: ${(summarizeReverts as any)(reverted, configOf(cwd).generated || [])}` : "";
         return `### ${t.agent}${t.slice ? ` (${t.slice})` : ""} exit=${r.exitCode}${ok ? "" : " FAILED"}\n${r.output || r.stderr.slice(-800)}${missNote}${revNote}${xrepoNote}`;
       };
 

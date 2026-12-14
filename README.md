@@ -205,12 +205,12 @@ Relay looks for `relay.config.json` in the current directory first, then in the 
 | 1 | requirement | your text | records and sizes it | `requirement.md`, `decisions.md` |
 | 2 | research | requirement, `AGENTS.md`, README | read-only mapping; one researcher for small features, 2-4 parallel topic lanes otherwise; every claim cites `file:line`; orchestrator merges and lists conflicts and gaps | `research-<topic>.md` then `research.md` |
 | 3 | spec | requirement, research | spec writer produces the spec, visible scenarios and hidden holdouts; spec-lint warns about vague wording | `spec.md`, `features.json`, `holdout/scenarios.json` |
-| 4 | spec approval | spec, features | **you** approve or send feedback (max 3 rounds) | `state.approvals.spec` |
+| 4 | spec approval | spec, features | **you** approve or send feedback (max 5 rounds) | `state.approvals.spec` |
 | 5 | design | spec, features, research | architect writes slices, file ownership, contracts and test paths | `design.md`, `design.html`, `plan.json` |
-| 6 | design review and approval | design, plan | orchestrator compares design to spec; **you** approve (max 3 rounds) | `state.approvals.design` |
+| 6 | design review and approval | design, plan | orchestrator compares design to spec; **you** approve (max 5 rounds) | `state.approvals.design` |
 | 7 | implement | plan, design, spec | one implementor per slice; independent slices in parallel, each in a sub-worktree, merged back in plan order; test gate | code and tests, `reports/impl-<slice>.md` |
 | 8 | verify | spec, features, plan | verifier checks each scenario against the running code, saves evidence, sets `passes`, scores holdouts | `evidence/**`, `reports/verify-*.json`, `holdout/results.json` |
-| 9 | review | diff, spec, design | required checks first; one reviewer per lens in parallel; consolidate; re-run only blocking lenses (max 2 rounds) | `reports/review-<lens>.json`, `review-consolidated.json`, `review.md` |
+| 9 | review | diff, spec, design | required checks first; one reviewer per lens in parallel; consolidate; re-run only blocking lenses (max 4 rounds, plus free `verify_fix`) | `reports/review-<lens>.json`, `review-consolidated.json`, `review.md` |
 | 10 | pr | everything | writes PR text, runs secret scan, commits `.ai/<slug>/`, marks `done` | `pr.md`, a commit on `relay/<slug>` |
 
 **What to check at each approval**
@@ -249,7 +249,7 @@ If you start Relay in a directory that is **not** a git repo but has child git r
 
 **Answer clarifying questions.** Reply in the pi chat. Relay records the question in `state.json` (`pendingQuestions`) and your answer in `decisions.md` so it survives a restart.
 
-**Request changes to the spec or design.** Decline the approval prompt and say what to change ("add an error case for empty input"). Relay re-delegates with your feedback, up to 3 rounds per gate, then escalates.
+**Request changes to the spec or design.** Decline the approval prompt and say what to change ("add an error case for empty input"). Relay re-delegates with your feedback, up to 5 rounds per gate, then escalates.
 
 **Resume an interrupted run.**
 
@@ -366,7 +366,7 @@ The harness enforces these in `extensions/harness/` and `lib/`. How far each one
 - **Only you approve.** Approvals go through `relay_approval`. Only the verifier can set `passes`, and only with evidence. At `autonomous` level approvals are skipped by design.
 - **Content gates.** `set_phase` checks schemas, recorded approvals, merged slices, evidence for each passing scenario and the review report, not just that files exist.
 - **Required checks.** `requiredChecks` must be green on the current HEAD before review or PR.
-- **Caps.** Implement, verify and review loops are counted and capped. Review lens re-runs are limited to 2 rounds. Exceeding a cap escalates to you.
+- **Caps.** Implement, verify and review loops are counted and capped. Defaults: doc review 5, spec/design approval 5, impl per slice 4, verify 6, review 4 (`caps` in relay.config.json); the same blocking findings repeating 3 rounds escalate early. Exceeding a cap escalates to you.
 - **Budget and usage.** Every delegated call records calls, turns and tokens in `state.usage`. Optional caps refuse further delegation.
 - **Stray-file quarantine.** Files in `.ai/<slug>/` outside the allowed layout are moved to `_quarantine/` and not committed.
 - **Secret scan.** Runs before the final commit. It is a pattern scan, not a guarantee.
