@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- **WIP scratch refs (C9):** interrupted or cancelled workers' partial work is saved to `refs/relay/wip/<slug>--<slice>` (no stashes; `.ai` excluded) and restored automatically when the slice is re-run. Unit-tested (164 tests) with real git.
+- **Live check (measured, small):** with real pi 0.78 and `claude-sonnet-5.5` on a throwaway fixture, `harness_state init` created the sibling worktree and `status` + `repair` ran correctly ("nothing to repair"). Findings: `status` output does not list loop counters/caps, and the fixture's `autonomy:auto` showed as `gated` (not investigated).
+- **Limits:** verify_fix, extend_ownership, no-progress escalation and the v0.7.1-scope items (testability, preflight, flaky, PR adapters, base map, budget forecast) are NOT live-verified or not yet built.
 ## 0.7.1
 
 Docs only: README now opens with a "What's new" section so the npm page shows the latest release notes. No code changes.

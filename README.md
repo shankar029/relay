@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.7.1
+## What's new in 0.7.2
+
+- **WIP scratch refs:** interrupted workers' partial work is saved under `refs/relay/wip/` and restored on re-run (no more piled-up stashes). Unit-tested; only a small live smoke check was run. Details: [CHANGELOG.md](CHANGELOG.md).
+
+## From 0.7.1
 
 Docs-only patch: this section, so the npm page shows the latest changes. It describes v0.7.0 (full history: [CHANGELOG.md](CHANGELOG.md)).
 
@@ -9,7 +13,7 @@ Docs-only patch: this section, so the npm page shows the latest changes. It desc
 - **`verify_fix`:** re-checks only earlier blocking findings for free and marks them resolved with a commit, clearing stale review findings.
 - **Spec lessons:** distinctive-term matching, gate only at spec approval, `lesson_resolve` to retire a lesson.
 - **Counters and reliability:** `verify-rounds` is now tracked automatically; `state.json` rename retries on Windows EPERM; new `repair` action; `waive_review` always returns a result; the bash guard handles quoted `>` and `/` and allows `.ai/attachments/`; `generated` globs shrink revert noise.
-- **Limits:** unit-tested only (163 tests), not yet exercised in a live run. WIP scratch refs for interrupted workers are not implemented (stashes remain). The bash guard is quote-aware, not a full shell parser.
+- **Limits:** unit-tested only (163 tests), not yet exercised in a live run. The bash guard is quote-aware, not a full shell parser.
 
 **Relay turns a plain-English requirement into a reviewed, tested, ready-to-open pull request.** It coordinates a team of AI specialist agents and has the *harness* (code, not the model) enforce the rules.
 
