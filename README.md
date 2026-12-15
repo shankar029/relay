@@ -1,6 +1,12 @@
 # Relay
 
-## What's new in 0.7.2
+## What's new in 0.7.3
+
+- **No regression vs baseline:** `relay_checks baseline=true` records the base commit's check results; only new failures block, pre-existing failures are reported as such. Failing checks are auto-rerun and recorded as flaky-pass if they pass.
+- **Provider-neutral PR step:** `pr_record` action; the orchestrator discovers how to open the PR. Prompts are now technology-agnostic (guarded by a test).
+- **Limits:** unit tests plus one small live check; testability/fixture-blocked, base map, budget forecast are still open. Full history: [CHANGELOG.md](CHANGELOG.md).
+
+## From 0.7.2
 
 - **WIP scratch refs:** interrupted workers' partial work is saved under `refs/relay/wip/` and restored on re-run (no more piled-up stashes). Unit-tested; only a small live smoke check was run. Details: [CHANGELOG.md](CHANGELOG.md).
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.3
+
+- **Baseline-regression gate (tech-neutral):** `relay_checks baseline=true` records each configured check's status/digest on the base commit (`baseline-checks.json`); it never tries to make the baseline green. Later runs gate only on new failures; checks already failing are PRE-EXISTING and excluded, and `pr.md` states what was failing at baseline.
+- **Generic flaky handling:** a failing check is rerun up to `checkReruns` (default 2) times; a pass on rerun is recorded FLAKY-PASS. No named test lists.
+- **`relay_checks` semantics:** `only` = check names (build, typecheck, lint, sast, test) applied to every repo in a workspace; no repo-qualified names needed. Removed the built-in package.json script autodetect from `relay_checks` (checks come from config/state).
+- **Provider-neutral PR:** new `harness_state pr_record` (records a PR URL the agent opened however it discovered); `pr.md` manual steps are provider-neutral; prompts tell the orchestrator to discover how to open the PR, handle limits from the error, never force-push, confirm first, and leave `pr.md` if no way is found.
+- **Guard:** test fails if prompts/agents mention specific package managers, test frameworks, browser tools or PR providers.
+- **Verification:** unit tests (168 pass). Live (measured, small): real pi + claude-sonnet-5.5 on a throwaway fixture recorded a baseline with build=pass and test=fail, then a normal run reported test PRE-EXISTING and ALL GREEN.
+- **Limits / not done:** testability check + `fixture-blocked`, per-repo base map, budget forecast/extend, `relay_subagent` UX are not built. `/relay-init` detection and slice-worktree dependency-dir linking in the code are still ecosystem-specific (not yet generalized). `pr.command` override and the existing gh path in `relay_pr` are unchanged and untested live. Flaky rerun is not isolated to a single test (reruns the whole check command). Baseline is recorded by an explicit call, not automatically at init.
 ## 0.7.2
 
 - **WIP scratch refs (C9):** interrupted or cancelled workers' partial work is saved to `refs/relay/wip/<slug>--<slice>` (no stashes; `.ai` excluded) and restored automatically when the slice is re-run. Unit-tested (164 tests) with real git.

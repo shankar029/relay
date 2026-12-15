@@ -30,6 +30,7 @@ import { capsOf, capFor, noProgress } from "../../lib/caps.mjs";
 import { addExtension, ownedFor } from "../../lib/ownership.mjs";
 import { reconcile, matchQuestion } from "../../lib/repair.mjs";
 import { summarizeReverts } from "../../lib/generated.mjs";
+import * as RG from "../../lib/regression.mjs";
 import { autonomyLevel, requiredApprovals } from "../../lib/autonomy.mjs";
 import { addUsage, budgetProblem, budgetWarning } from "../../lib/budget.mjs";
 import { stallConfig, stallState } from "../../lib/stall.mjs";
@@ -216,7 +217,7 @@ export default function (pi: ExtensionAPI) {
       "Read/modify .ai/<slug>/state.json safely (atomic, schema-validated). Actions: init, open, repair, verify_fix, extend_ownership, lesson_resolve, get, status (read-only situation snapshot: running/pending/blocked + recommended next action; never launches anything), set_phase (content-gated; 'done' is refused), pr_draft (text=summary, name=title, symptom=caveats one per line; writes pr.md), finalize (phase pr -> secret scan, commit .ai/<slug>, done; does not push: use relay_pr after it), step, counter, approval (only 'pending'), slice, checks, question, answer, artifact, lesson_add, lessons_for, unlock, docreview_lenses (name=spec|design: lanes for relay-doc-reviewer), docreview_consolidate (name=doc; counts a round, cap docReview.maxRounds), docreview_resolve (name=doc, text=JSON [{id,action:fix|contest|escalate|decline,justification,evidence?}]), docreview_close (name=doc, status=accept|skip, text=reason).",
     promptSnippet: "Change Relay run state (never edit state.json by hand)",
     parameters: Type.Object({
-      action: StringEnum(["init", "open", "get", "status", "set_phase", "pr_draft", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "verify_fix", "extend_ownership", "lesson_resolve", "repair", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
+      action: StringEnum(["init", "open", "get", "status", "set_phase", "pr_draft", "pr_record", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "verify_fix", "extend_ownership", "lesson_resolve", "repair", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
       slug: Type.Optional(Type.String()),
       requirement: Type.Optional(Type.String()),
       phase: Type.Optional(Type.String()),
@@ -440,6 +441,13 @@ export default function (pi: ExtensionAPI) {
                 if (probs.length) throw new Error(`cannot enter ${p.phase}:\n- ${probs.join("\n- ")}`);
               }
               st.phase = p.phase; return `phase=${p.phase}`;
+            case "pr_record": {
+              // provider-neutral: the agent opened the PR by whatever means it discovered; the harness only records it
+              if (!p.text || !/^https?:\/\//.test(p.text)) throw new Error("text must be the PR URL (http/https); if no PR could be opened, leave pr.md and report instead");
+              const key = p.name || "_";
+              st.prs = { ...(st.prs || {}), [key]: { url: p.text, branch: st.worktree?.branch, at: new Date().toISOString() } };
+              return `recorded PR for ${key}: ${p.text}`;
+            }
             case "pr_draft": {
               if (!p.text) throw new Error("text (PR summary) required; caveats go in 'caveats'");
               const fe = readJson(path.join(cwd, featureDir(), "features.json"));
@@ -470,7 +478,7 @@ export default function (pi: ExtensionAPI) {
               const reports = fs.readdirSync(path.join(cwd, featureDir(), "reports")).filter((n) => /^verify-.*\.json$/.test(n)).map((n) => `${featureDir()}/reports/${n}`);
               let sat: any = null;
               try { sat = (holdoutResultProblems as any)(cwd, featureDir(), gateSchemas(), 0).sat; } catch { /* no holdouts */ }
-              const md = (renderPr as any)({ satisfaction: sat, slug, title: p.name || slug, summary: p.text, caveats: p.symptom ? String(p.symptom).split("\n").filter(Boolean) : [], features: fe, featureDir: featureDir(), branch, base, checks, commits, diffStat, reviewExcerpt: rv.slice(0, 1500), verifyReports: reports });
+              const md = (renderPr as any)({ satisfaction: sat, slug, title: p.name || slug, summary: p.text, caveats: p.symptom ? String(p.symptom).split("\n").filter(Boolean) : [], features: fe, featureDir: featureDir(), branch, base, checks, commits, diffStat, reviewExcerpt: rv.slice(0, 1500), verifyReports: reports, baselineNote: RG.baselineNote(RG.loadBaselineChecks(path.join(cwd, featureDir()))) });
               if (wsSums) {
                 const md2 = md.replace(/## Create the PR[\s\S]*$/, WS.multiRepoCreateSection(wsSums, featureDir()) + "\n");
                 S.writeFileAtomic(path.join(cwd, featureDir(), "pr.md"), md2);
@@ -785,10 +793,18 @@ export default function (pi: ExtensionAPI) {
     name: "relay_checks",
     label: "Run checks",
     description: "Run the configured build/typecheck/lint/test commands (state.checks) and log output to evidence/. Ground truth; do not rely on agent claims.",
-    parameters: Type.Object({ only: Type.Optional(Type.Array(Type.String())) }),
+    parameters: Type.Object({ only: Type.Optional(Type.Array(Type.String(), { description: "check names (build, typecheck, lint, sast, test); in a workspace each applies to every repo" })), baseline: Type.Optional(Type.Boolean({ description: "record results as the baseline for this feature (run once on the base commit, before any worker); does not gate" })) }),
     async execute(_id: string, p: any, _s: any, _u: any, ctx: any) {
       if (!slug) return text("error: no active feature");
       const cwd = rootOf(ctx);
+      const baseRecs: Record<string, any> = {};
+      const gatedCheck = async (cmd: string, dir: string, key: string, root: string, q: any) => {
+        const base = RG.loadBaselineChecks(path.join(root, featureDir()))?.checks?.[key];
+        const reruns = q.baseline ? 0 : Math.max(0, Number(configOf(root).checkReruns ?? 2));
+        const res = await RG.runWithReruns(async () => { const r = await I.runShell(cmd, { cwd: dir, timeoutMs: 10 * 60_000 }); return { ok: r.status === 0, r }; }, reruns);
+        const status = q.baseline ? (res.first.ok ? "pass" : "fail") : RG.classify({ ok: res.first.ok, reruns: res.again, baseline: base });
+        return { r: (res.first as any).r, ok: !RG.blocks(status), rawOk: res.first.ok, status };
+      };
       const wsRepos = Object.keys(readJson(stateFile(cwd)).workspace?.repos || {});
       if (wsRepos.length) {
         // workspace feature: run each repo's checks in its own worktree; results are keyed "<repo>:<check>" with that repo's HEAD
@@ -802,17 +818,20 @@ export default function (pi: ExtensionAPI) {
           for (const name of requiredChecks(cwd)) if (!cmds[name]) missing.push(`${repo}:${name}`);
           for (const name of ["build", "typecheck", "lint", "sast", "test"]) {
             if (!cmds[name] || (p.only && !p.only.includes(name))) continue;
-            const r = await I.runShell(cmds[name], { cwd: rdir, timeoutMs: 10 * 60_000 });
-            const ok = r.status === 0;
+            const key = `${repo}:${name}`;
+            const g = await gatedCheck(cmds[name], rdir, key, cwd, p);
+            const r = g.r; const ok = g.ok;
             allOk = allOk && ok;
+            if (p.baseline) { baseRecs[key] = { ok: g.rawOk, digest: RG.digest(r.stdout + r.stderr), head: headOf(rdir) }; rows.push(`BASELINE ${g.rawOk ? "pass" : "FAIL"} ${key}`); continue; }
             configured[`${repo}:${name}`] = cmds[name];
-            results[`${repo}:${name}`] = { ok, at: new Date().toISOString(), head: headOf(rdir) };
+            results[key] = { ok, status: g.status, at: new Date().toISOString(), head: headOf(rdir) };
             const log = maskText(`# RESULT: ${ok ? "PASS" : "FAIL"}\n$ ${cmds[name]}\n${r.stdout}\n${r.stderr}`);
             const logRel = `${featureDir()}/evidence/checks-${repo}-${name}-${Date.now()}.log`;
             S.writeFileAtomic(path.join(cwd, logRel), log.slice(-20000));
-            rows.push(`${ok ? "PASS" : "FAIL"} ${repo}:${name} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
+            rows.push(`${RG.describe(g.status, key)} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
           }
         }
+        if (p.baseline) { const stb = readJson(stateFile(cwd)); RG.saveBaselineChecks(path.join(cwd, featureDir()), stb.worktree?.baseSha || headOf(cwd), baseRecs); return text(`BASELINE RECORDED (pre-existing failures are excluded from later gates; only new failures block)\n${rows.join("\n")}`); }
         if (Object.keys(results).length) withState(cwd, (st: any) => {         st.checks = { ...st.checks, ...configured }; st.checkResults = { ...st.checkResults, ...results }; return "check results saved"; });
         const verdict = rows.length && !allOk ? "RED" : missing.length || !rows.length ? `NOT GREEN: required check(s) not configured: ${missing.join(", ") || "none ran"}. Configure relay.config.json checks (flat, or per repo: {"<repo>": {build,test,...}})` : "ALL GREEN";
         return text(`${verdict}\n${rows.join("\n")}`);
@@ -822,28 +841,22 @@ export default function (pi: ExtensionAPI) {
         checks = configOf(cwd).checks; // written by /relay-init
         withState(cwd, (st: any) => { st.checks = checks; return "checks from relay.config.json"; });
       }
-      if (!Object.keys(checks).length) {
-        // fall back to package.json scripts so an unconfigured repo is not "green" by default
-        try {
-          const scripts = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8")).scripts || {};
-          checks = Object.fromEntries(["build", "typecheck", "lint", "test"].filter((n) => scripts[n]).map((n) => [n, `npm run ${n}`]));
-          if (Object.keys(checks).length) withState(cwd, (st: any) => { st.checks = checks; return "checks autodetected"; });
-        } catch { /* no package.json */ }
-      }
       const rows: string[] = [];
       let allOk = true;
       const results: Record<string, any> = {};
       for (const name of ["build", "typecheck", "lint", "sast", "test"]) {
         if (!checks[name] || (p.only && !p.only.includes(name))) continue;
-        const r = await I.runShell(checks[name], { cwd, timeoutMs: 10 * 60_000 });
-        const ok = r.status === 0;
+        const g = await gatedCheck(checks[name], cwd, name, cwd, p);
+        const r = g.r; const ok = g.ok;
         allOk = allOk && ok;
-        results[name] = { ok, at: new Date().toISOString(), head: headOf(cwd) };
+        if (p.baseline) { baseRecs[name] = { ok: g.rawOk, digest: RG.digest(r.stdout + r.stderr), head: headOf(cwd) }; rows.push(`BASELINE ${g.rawOk ? "pass" : "FAIL"} ${name}`); continue; }
+        results[name] = { ok, status: g.status, at: new Date().toISOString(), head: headOf(cwd) };
         const log = maskText(`# RESULT: ${ok ? "PASS" : "FAIL"}\n$ ${checks[name]}\n${r.stdout}\n${r.stderr}`);
         const logRel = `${featureDir()}/evidence/checks-${name}-${Date.now()}.log`;
         S.writeFileAtomic(path.join(cwd, logRel), log.slice(-20000));
-        rows.push(`${ok ? "PASS" : "FAIL"} ${name} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
+        rows.push(`${RG.describe(g.status, name)} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
       }
+      if (p.baseline) { const stb = readJson(stateFile(cwd)); RG.saveBaselineChecks(path.join(cwd, featureDir()), stb.worktree?.baseSha || headOf(cwd), baseRecs); return text(`BASELINE RECORDED (pre-existing failures are excluded from later gates; only new failures block)\n${rows.join("\n")}`); }
       if (Object.keys(results).length) withState(cwd, (st: any) => { st.checkResults = { ...st.checkResults, ...results }; return "check results saved"; });
       const missing = requiredChecks(cwd).filter((n) => !checks[n]);
       const verdict = rows.length && !allOk ? "RED" : missing.length || !rows.length ? `NOT GREEN: required check(s) not configured: ${missing.join(", ") || "none ran"}. Set with harness_state action=checks (commands: {build,typecheck,lint,sast,test})` : "ALL GREEN";

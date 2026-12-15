@@ -148,7 +148,7 @@ test("phaseProblems gates on content, approvals, merged slices and evidence", ()
     assert.ok(phaseProblems({ ...base, phase: "design", state: st }).some((p) => /not been approved/.test(p)));
     assert.ok(phaseProblems({ ...base, phase: "done", state: st }).some((p) => /pr.md lacks/.test(p)));
     const pr = renderPr({ slug: "f", title: "T", summary: "S", features: { items: [{ name: "n", scenarios: [{ name: "s", passes: true, evidence: [`${FD}/evidence/e.txt`] }] }] }, featureDir: FD, branch: "relay/f", base: "main" });
-    for (const h of ["Summary", "Traceability", "Verification", "Review", "Caveats", "gh pr create"]) assert.ok(pr.includes(h), h);
+    for (const h of ["Summary", "Traceability", "Verification", "Review", "Caveats", "pr_record"]) assert.ok(pr.includes(h), h);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
