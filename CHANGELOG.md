@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+Docs only: README now opens with a "What's new" section so the npm page shows the latest release notes. No code changes.
+
 ## 0.7.0
 
 From production feedback on a 15-slice, 2-repo run. All items below are unit-tested; none were exercised in a live pi run in this release.

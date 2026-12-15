@@ -1,5 +1,16 @@
 # Relay
 
+## What's new in 0.7.1
+
+Docs-only patch: this section, so the npm page shows the latest changes. It describes v0.7.0 (full history: [CHANGELOG.md](CHANGELOG.md)).
+
+- **Higher, configurable loop caps** (`caps` in `relay.config.json`): doc review 5, spec/design approval 5, implement 4 per slice, verify 6, code review 4. The same blocking findings repeating three rounds in a row escalate to you early.
+- **Fix passes:** fix-pass implementors may touch files cited by open findings; `extend_ownership` widens a slice without a re-plan; `kind: "baseline"` slices for tooling repair.
+- **`verify_fix`:** re-checks only earlier blocking findings for free and marks them resolved with a commit, clearing stale review findings.
+- **Spec lessons:** distinctive-term matching, gate only at spec approval, `lesson_resolve` to retire a lesson.
+- **Counters and reliability:** `verify-rounds` is now tracked automatically; `state.json` rename retries on Windows EPERM; new `repair` action; `waive_review` always returns a result; the bash guard handles quoted `>` and `/` and allows `.ai/attachments/`; `generated` globs shrink revert noise.
+- **Limits:** unit-tested only (163 tests), not yet exercised in a live run. WIP scratch refs for interrupted workers are not implemented (stashes remain). The bash guard is quote-aware, not a full shell parser.
+
 **Relay turns a plain-English requirement into a reviewed, tested, ready-to-open pull request.** It coordinates a team of AI specialist agents and has the *harness* (code, not the model) enforce the rules.
 
 It runs on the [pi coding agent](https://github.com/earendil-works/pi) today. Copilot is also supported through an installer (tested with the Copilot CLI; VS Code agent mode is untested), but only partly: agents, the skill and a guard hook are ported, while the `relay_*` gates are instruction-only there. See [Copilot port](#copilot-port) for what is verified and what is not.
