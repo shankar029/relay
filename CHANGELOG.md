@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- **Testability gate:** design.md must contain a `## Testability` section naming a fixture/control for every scenario in features.json (blocks `design-review`; `testability:false` opts out).
+- **`fixture-blocked` verifier status** (schemas + gate): the latest verifier report must have none before review; prompt says it is not a verify round.
+- **Per-repo base map:** `harness_state init bases={repo:ref}` (validated); `baseSha` now recorded when the repo worktree is created even if a base was pre-set.
+- **Failing-unit reruns:** config `rerun.<check>.{unitPattern,command}`; rerun output now appended to the check log (`# RERUN n`). Whole check is rerun when not configured.
+- **`init.detect:false`** disables built-in candidate-command detection.
+- **Measured (live, real pi, claude-sonnet-5.5, small fixture):** auto-baseline recorded on first `relay_checks` (build pass, test FAIL); next run classified test FLAKY-PASS via a targeted rerun of unit `unitA`, and the log shows `# RERUN 1: PASS (targeted: unitA)`. ~25k input tokens per 2-call check turn.
+- **Unit-tested:** testability gate, fixture-blocked, unit extraction/templates, rerun evidence, process-tree kill on timeout (passes on Windows locally; Linux/macOS via CI matrix).
+- **Unverified:** per-repo bases and budget_forecast on a live multi-repo run; POSIX kill locally (no WSL); real PR via `pr_record`; continue-until-wait; stalled worker; doc-review over-specification; Copilot port gates; `/relay-init` still has built-in ecosystem detection (only switchable off).
+
 ## 0.7.4
 
 - **Generic dependency-dir linking:** slice worktrees link whatever top-level directories are git-ignored in the repo (no ecosystem list); unlinking removes all top-level symlinks.

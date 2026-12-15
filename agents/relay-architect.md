@@ -21,6 +21,7 @@ Write ONLY:
 - Pin every shared contract (types, function signatures, API shapes, schemas) in `contracts[]` with `pinned: true` and a concrete location, so slices can be built against it without seeing each other.
 - Slice by feature/vertical where possible. Each slice lists the files it owns (`files.own`, globs) and its tests.
 - `order` is a list of waves. Put slices in the same wave ONLY if file sets are disjoint, they depend on no unfinished slice, and shared contracts are pinned. Otherwise place them sequentially. Fill `independence.justification` with the proof; when in doubt, `parallelizable: false`.
+- Include a `## Testability` section in design.md: for every scenario name in features.json, state the fixture, control or seam that lets the verifier prove it black-box; if one is missing, plan a slice that adds it (a "baseline/tooling"-style slice). The gate blocks design-review without it.
 - Every feature item in features.json must be covered by at least one slice.
 - Plain English; present trade-offs for real alternatives (the user decides architecture; `concepts.md` records chosen options).
 - When the brief lists accepted document-review findings, fix each in place and keep plan.json consistent with design.md.

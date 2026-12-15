@@ -237,6 +237,7 @@ export default function (pi: ExtensionAPI) {
       takeover: Type.Optional(Type.Boolean()),
       worktree: Type.Optional(Type.Boolean({ description: "init/open: default true = run the feature in its own git worktree (branch relay/<slug>); false = in place" })),
       base: Type.Optional(Type.String({ description: "init: base ref for the new worktree branch (default HEAD)" })),
+    bases: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "init (workspace): per-repo base ref, e.g. {\"api\":\"origin/feature-x\"}; each repo branches from its own base and baseSha is recorded" })),
       dir: Type.Optional(Type.String({ description: "workspace mode: run an in-place (worktree=false) feature inside this child repo directory (used by /relay-init per-repo scouts)" })),
     }),
     async execute(_id: string, p: any, _s: any, _u: any, ctx: any) {
@@ -255,6 +256,12 @@ export default function (pi: ExtensionAPI) {
               const c = WS.ensureContainer(wsd.root, p.slug, wsd.repos.map((r: any) => r.name));
               wt = { path: c.path, branch: c.branch, base: "HEAD", created: c.created };
               wsInit = { root: wsd.root, repos: {} };
+              for (const [rn, ref] of Object.entries<string>(p.bases || {})) {
+                const r = wsd.repos.find((x: any) => x.name === rn);
+                if (!r) return text(`error: bases names unknown repo "${rn}" (repos: ${wsd.repos.map((x: any) => x.name).join(", ")})`);
+                try { git(r.path, "rev-parse", "--verify", `${ref}^{commit}`); } catch { return text(`error: base "${ref}" does not exist in repo ${rn}`); }
+                wsInit.repos[rn] = { path: r.path, branch: wt.branch, base: ref };
+              }
               const empty = wsd.repos.filter((r: any) => !r.hasCommit).map((r: any) => r.name);
               if (empty.length) return text(`error: repo(s) without a commit: ${empty.join(", ")}. Make an initial commit or exclude them via relay.config.json workspace.exclude.`);
             } catch (e: any) { return text(`error: cannot create workspace feature container: ${e.message}`); }
@@ -437,7 +444,7 @@ export default function (pi: ExtensionAPI) {
                 const miss = phaseRequires(p.phase, featureDir()).filter((f: string) => !fs.existsSync(path.join(cwd, f)));
                 if (miss.length) throw new Error(`cannot enter ${p.phase}: missing ${miss.join(", ")}. Re-run the producing worker.`);
                 try { (recordLessons as any)(cwd, readJson(path.join(cwd, featureDir(), "holdout", "results.json"))); } catch { /* no results yet */ }
-                const probs = (phaseProblems as any)({ lessons: (loadLessons as any)(cwd), phase: p.phase, cwd, featureDir: featureDir(), state: st, schemas: gateSchemas(), threshold: satThreshold(cwd), requiredApprovals: (requiredApprovals as any)(configOf(cwd)), requiredChecks: checkGate(cwd, st).required, head: checkGate(cwd, st).head, docReview: DR.docReviewConfig(configOf(cwd), "spec").enabled });
+                const probs = (phaseProblems as any)({ lessons: (loadLessons as any)(cwd), phase: p.phase, cwd, featureDir: featureDir(), state: st, schemas: gateSchemas(), threshold: satThreshold(cwd), requiredApprovals: (requiredApprovals as any)(configOf(cwd)), requiredChecks: checkGate(cwd, st).required, head: checkGate(cwd, st).head, docReview: DR.docReviewConfig(configOf(cwd), "spec").enabled, testability: configOf(cwd).testability !== false });
                 probs.push(...checkGate(cwd, st).extra);
                 if (probs.length) throw new Error(`cannot enter ${p.phase}:\n- ${probs.join("\n- ")}`);
               }
@@ -583,13 +590,15 @@ export default function (pi: ExtensionAPI) {
       const stateP = path.join(dir, "init.json");
       const st: any = fs.existsSync(stateP) ? readJson(stateP) : { applied: [], skipped: [], written: [] };
       const save = () => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(stateP, JSON.stringify(st, null, 2)); };
+      // init.detect=false (relay.config.json) disables built-in candidate-command detection; the scout agent then discovers every command itself
+      const detectFor = (dir: string) => { const d: any = I.detect(dir); return configOf(base0).init?.detect === false ? { ...d, checks: {} } : d; };
       const detection = () => {
-        if (!wsMode) return I.detect(cwd);
+        if (!wsMode) return detectFor(cwd);
         // workspace root: repos with a UI decide verifier tooling; checks are per repo (use repo=<name>)
-        const per = wsd0.repos.map((r: any) => ({ name: r.name, d: I.detect(r.path) }));
+        const per = wsd0.repos.map((r: any) => ({ name: r.name, d: detectFor(r.path) }));
         return { ...(per.find((x: any) => x.d.ui?.length || x.d.ui === true)?.d || per[0].d), perRepo: Object.fromEntries(per.map((x: any) => [x.name, { stacks: x.d.stacks, apps: x.d.apps, checks: x.d.checks, ui: x.d.ui }])) };
       };
-      const wsDets = () => Object.fromEntries(wsd0.repos.map((r: any) => [r.name, I.detect(r.path)]));
+      const wsDets = () => Object.fromEntries(wsd0.repos.map((r: any) => [r.name, detectFor(r.path)]));
       const wsDraft = () => { const dets = wsDets(); const rels = (WI.relations as any)(wsd0.repos, dets); const repoAgents = Object.fromEntries(wsd0.repos.map((r: any) => [r.name, (WI.repoInitStatus as any)(r).agentsMd])); return { dets, draft: (WI.renderWorkspaceAgents as any)(wsd0.repos, dets, rels, { repoAgents }) as string }; };
       const readIf = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
       try {
@@ -822,9 +831,18 @@ export default function (pi: ExtensionAPI) {
       const gatedCheck = async (cmd: string, dir: string, key: string, root: string, q: any) => {
         const base = RG.loadBaselineChecks(path.join(root, featureDir()))?.checks?.[key];
         const reruns = q.baseline ? 0 : Math.max(0, Number(configOf(root).checkReruns ?? 2));
-        const res = await RG.runWithReruns(async () => { const r = await I.runShell(cmd, { cwd: dir, timeoutMs: 10 * 60_000 }); return { ok: r.status === 0, r }; }, reruns);
+        const tcfg = (configOf(root).rerun || {})[key.split(":").pop()!] || null;
+        let units: string[] = [];
+        let n = 0;
+        const res = await RG.runWithReruns(async () => {
+          const target = n++ > 0 && tcfg ? RG.unitRerunCommand(tcfg.command, units) : null;
+          const r = await I.runShell(target || cmd, { cwd: dir, timeoutMs: 10 * 60_000 });
+          if (n === 1 && tcfg) units = RG.failingUnits(`${r.stdout || ""}\n${r.stderr || ""}`, tcfg.unitPattern);
+          return { ok: r.status === 0, r };
+        }, reruns);
         const status = q.baseline ? (res.first.ok ? "pass" : "fail") : RG.classify({ ok: res.first.ok, reruns: res.again, baseline: base });
-        return { r: (res.first as any).r, ok: !RG.blocks(status), rawOk: res.first.ok, status };
+        const note = (res as any).runs.map((x: any, i: number) => `\n# RERUN ${i + 1}: ${x.ok ? "PASS" : "FAIL"}${tcfg && units.length ? ` (targeted: ${units.join(", ")})` : " (whole check)"}\n${x.r?.stdout || ""}${x.r?.stderr || ""}`).join("");
+        return { r: (res.first as any).r, ok: !RG.blocks(status), rawOk: res.first.ok, status, note };
       };
       const wsRepos = Object.keys(readJson(stateFile(cwd)).workspace?.repos || {});
       if (wsRepos.length) {
@@ -846,7 +864,7 @@ export default function (pi: ExtensionAPI) {
             if (p.baseline) { baseRecs[key] = { ok: g.rawOk, digest: RG.digest(r.stdout + r.stderr), head: headOf(rdir) }; rows.push(`BASELINE ${g.rawOk ? "pass" : "FAIL"} ${key}`); continue; }
             configured[`${repo}:${name}`] = cmds[name];
             results[key] = { ok, status: g.status, at: new Date().toISOString(), head: headOf(rdir) };
-            const log = maskText(`# RESULT: ${ok ? "PASS" : "FAIL"}\n$ ${cmds[name]}\n${r.stdout}\n${r.stderr}`);
+            const log = maskText(`# RESULT: ${ok ? "PASS" : "FAIL"}\n$ ${cmds[name]}\n${r.stdout}\n${r.stderr}${(g as any).note || ""}`);
             const logRel = `${featureDir()}/evidence/checks-${repo}-${name}-${Date.now()}.log`;
             S.writeFileAtomic(path.join(cwd, logRel), log.slice(-20000));
             rows.push(`${RG.describe(g.status, key)} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
@@ -872,7 +890,7 @@ export default function (pi: ExtensionAPI) {
         allOk = allOk && ok;
         if (p.baseline) { baseRecs[name] = { ok: g.rawOk, digest: RG.digest(r.stdout + r.stderr), head: headOf(cwd) }; rows.push(`BASELINE ${g.rawOk ? "pass" : "FAIL"} ${name}`); continue; }
         results[name] = { ok, status: g.status, at: new Date().toISOString(), head: headOf(cwd) };
-        const log = maskText(`# RESULT: ${ok ? "PASS" : "FAIL"}\n$ ${checks[name]}\n${r.stdout}\n${r.stderr}`);
+        const log = maskText(`# RESULT: ${ok ? "PASS" : "FAIL"}\n$ ${checks[name]}\n${r.stdout}\n${r.stderr}${(g as any).note || ""}`);
         const logRel = `${featureDir()}/evidence/checks-${name}-${Date.now()}.log`;
         S.writeFileAtomic(path.join(cwd, logRel), log.slice(-20000));
         rows.push(`${RG.describe(g.status, name)} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
@@ -945,7 +963,7 @@ export default function (pi: ExtensionAPI) {
         if (!wsNames!.includes(repo)) throw new Error(`unknown repo "${repo}" (workspace repos: ${wsNames!.join(", ")})`);
         const known = readJson(stateFile(c)).workspace?.repos?.[repo];
         const wt = WS.ensureRepoWorktree(wsMark.root, c, slug!, repo, { base: known?.base && known.base !== "HEAD" ? known.base : undefined, repoPath: known?.path });
-        if (!known) withState(c, (st: any) => { st.workspace = st.workspace || { root: wsMark.root, repos: {} }; st.workspace.repos[repo] = { path: path.join(wsMark.root, repo), branch: wt.branch, base: wt.base, ...(wt.baseSha ? { baseSha: wt.baseSha } : {}) }; return "repo attached"; });
+        if (!known || (!known.baseSha && wt.baseSha)) withState(c, (st: any) => { st.workspace = st.workspace || { root: wsMark.root, repos: {} }; st.workspace.repos[repo] = { ...(known || {}), path: known?.path || path.join(wsMark.root, repo), branch: wt.branch, base: known?.base || wt.base, ...(wt.baseSha ? { baseSha: wt.baseSha } : {}) }; return "repo attached"; });
       };
       const wantBg = (p.background ?? configOf(cwd).background ?? false) && ctx.hasUI && !onStarted;
       if (wantBg) {
@@ -1342,7 +1360,7 @@ export default function (pi: ExtensionAPI) {
       try {
         problems = phaseRequires(nextPhase, featureDir()).filter((f: string) => !fs.existsSync(path.join(cwd, f))).map((f: string) => `missing ${f}`);
         const cg = checkGate(cwd, state);
-        problems.push(...(phaseProblems as any)({ lessons: (loadLessons as any)(cwd), phase: nextPhase, cwd, featureDir: featureDir(), state, schemas: gateSchemas(), threshold: satThreshold(cwd), requiredApprovals: (requiredApprovals as any)(configOf(cwd)), requiredChecks: cg.required, head: cg.head, docReview: DR.docReviewConfig(configOf(cwd), "spec").enabled }), ...cg.extra);
+        problems.push(...(phaseProblems as any)({ lessons: (loadLessons as any)(cwd), phase: nextPhase, cwd, featureDir: featureDir(), state, schemas: gateSchemas(), threshold: satThreshold(cwd), requiredApprovals: (requiredApprovals as any)(configOf(cwd)), requiredChecks: cg.required, head: cg.head, docReview: DR.docReviewConfig(configOf(cwd), "spec").enabled, testability: configOf(cwd).testability !== false }), ...cg.extra);
       } catch (e: any) { problems.push(`gate check failed: ${e.message}`); }
     }
     const jobs = reconcileJobs(readJobs(runtimeDir(cwd, slug!))) as any[];

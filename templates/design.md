@@ -13,6 +13,9 @@
 ## Data flow
 <short description; diagram in design.html>
 
+## Testability
+<for each scenario name in features.json: the fixture, control or seam that lets the verifier prove it black-box>
+
 ## Risks and mitigations
 -
 

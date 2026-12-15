@@ -13,7 +13,7 @@
         "additionalProperties": false,
         "properties": {
           "scenario": { "type": "string" },
-          "result": { "enum": ["pass", "fail", "blocked"] },
+          "result": { "enum": ["pass", "fail", "blocked", "fixture-blocked"] },
           "evidence": { "type": "array", "items": { "type": "string" } },
           "symptom": { "type": "string", "description": "One-line observed failure, safe to relay to implementors (no steps, no scenario text)" }
         }

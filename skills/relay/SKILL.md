@@ -40,7 +40,7 @@ A wake-up is any of: a user message, a background batch completion, a resume, or
 5. **design**: `relay-architect`; validate plan.json.
 6. **design-review**: doc review for `design`, then compare design.md to spec.md (counter `design-rounds`, default cap 5), then `relay_approval`.
 7. **implement**: per slice in plan order; parallel only for a proven independent wave; `relay_checks` after each slice (`references/review-and-pr.md`).
-8. **verify**: `relay-verifier`; failures back to implementors with evidence (counter `verify-rounds`, default cap 6; the harness bumps it when a verifier finishes).
+8. **verify**: `relay-verifier`; failures back to implementors with evidence (counter `verify-rounds`, default cap 6; bump it per verify round, but not for fixture-only rounds: scenarios marked `fixture-blocked` go to an implementor slice that adds the fixture, then re-verify).
 9. **review**: checks green, parallel lens reviewers, `consolidate_review`; review-rounds default cap 4, then escalate; `verify_fix` re-checks fixed blockers for free (`references/review-and-pr.md`).
 10. **pr**: `pr_draft`, `finalize`, `relay_pr plan` / `open` (`references/review-and-pr.md`). Never push yourself; if `relay_pr` cannot open the PR, use the fallback in `references/review-and-pr.md`.
 

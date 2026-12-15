@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.7.4
+## What's new in 0.8.0
+
+Testability gate at design review, `fixture-blocked` verifier status, per-repo base map at init, failing-unit reruns with rerun evidence in logs, `init.detect:false`. Live-measured on a small fixture (auto-baseline, targeted flaky rerun); the rest is unit-tested. See [CHANGELOG.md](CHANGELOG.md).
+
+## From 0.7.4
 
 Generic dependency-dir linking, budget forecast/extend (`budget_forecast`, `budget_extend`), auto-baseline, `pr.command` override, friendlier `relay_subagent`. Unit-tested only (171 tests); several items remain unbuilt or unverified, see [CHANGELOG.md](CHANGELOG.md).
 

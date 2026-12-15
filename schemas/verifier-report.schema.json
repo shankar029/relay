@@ -14,7 +14,7 @@
         "properties": {
           "item": { "type": "string" },
           "scenario": { "type": "string" },
-          "result": { "enum": ["pass", "fail", "blocked"] },
+          "result": { "enum": ["pass", "fail", "blocked", "fixture-blocked"] },
           "evidence": { "type": "array", "items": { "type": "string" } },
           "notes": { "type": "string" }
         }
