@@ -154,7 +154,7 @@ test("phaseProblems gates on content, approvals, merged slices and evidence", ()
 
 test("slice worktrees link node_modules; removing the slice leaves the shared dir intact", () => {
   const { dir, repo } = mkRepo();
-  w(repo, "node_modules/dep/index.js", "d\n");
+  w(repo, ".gitignore", "node_modules/\n"); w(repo, "node_modules/dep/index.js", "d\n");
   const s = addSliceWorktree(repo, "f", "s1");
   assert.equal(fs.readFileSync(path.join(s.path, "node_modules/dep/index.js"), "utf8"), "d\n");
   removeSliceWorktree(repo, "f", "s1", { deleteBranch: true });

@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.7.3
+## What's new in 0.7.4
+
+Generic dependency-dir linking, budget forecast/extend (`budget_forecast`, `budget_extend`), auto-baseline, `pr.command` override, friendlier `relay_subagent`. Unit-tested only (171 tests); several items remain unbuilt or unverified, see [CHANGELOG.md](CHANGELOG.md).
+
+## From 0.7.3
 
 - **No regression vs baseline:** `relay_checks baseline=true` records the base commit's check results; only new failures block, pre-existing failures are reported as such. Failing checks are auto-rerun and recorded as flaky-pass if they pass.
 - **Provider-neutral PR step:** `pr_record` action; the orchestrator discovers how to open the PR. Prompts are now technology-agnostic (guarded by a test).

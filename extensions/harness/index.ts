@@ -32,7 +32,7 @@ import { reconcile, matchQuestion } from "../../lib/repair.mjs";
 import { summarizeReverts } from "../../lib/generated.mjs";
 import * as RG from "../../lib/regression.mjs";
 import { autonomyLevel, requiredApprovals } from "../../lib/autonomy.mjs";
-import { addUsage, budgetProblem, budgetWarning } from "../../lib/budget.mjs";
+import { addUsage, budgetProblem, budgetWarning, forecastCalls, extraCalls, extendBudget, withExtra } from "../../lib/budget.mjs";
 import { stallConfig, stallState } from "../../lib/stall.mjs";
 import { orchConfig, orchDecision, reinjectPrompt as orchReinject } from "../../lib/orchwatch.mjs";
 import { situation } from "../../lib/situation.mjs";
@@ -217,10 +217,11 @@ export default function (pi: ExtensionAPI) {
       "Read/modify .ai/<slug>/state.json safely (atomic, schema-validated). Actions: init, open, repair, verify_fix, extend_ownership, lesson_resolve, get, status (read-only situation snapshot: running/pending/blocked + recommended next action; never launches anything), set_phase (content-gated; 'done' is refused), pr_draft (text=summary, name=title, symptom=caveats one per line; writes pr.md), finalize (phase pr -> secret scan, commit .ai/<slug>, done; does not push: use relay_pr after it), step, counter, approval (only 'pending'), slice, checks, question, answer, artifact, lesson_add, lessons_for, unlock, docreview_lenses (name=spec|design: lanes for relay-doc-reviewer), docreview_consolidate (name=doc; counts a round, cap docReview.maxRounds), docreview_resolve (name=doc, text=JSON [{id,action:fix|contest|escalate|decline,justification,evidence?}]), docreview_close (name=doc, status=accept|skip, text=reason).",
     promptSnippet: "Change Relay run state (never edit state.json by hand)",
     parameters: Type.Object({
-      action: StringEnum(["init", "open", "get", "status", "set_phase", "pr_draft", "pr_record", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "verify_fix", "extend_ownership", "lesson_resolve", "repair", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
+      action: StringEnum(["init", "open", "get", "status", "set_phase", "pr_draft", "pr_record", "budget_forecast", "budget_extend", "finalize", "step", "counter", "approval", "slice", "checks", "question", "answer", "artifact", "lesson_add", "lessons_for", "unlock", "merge_research", "review_lenses", "consolidate_review", "waive_review", "verify_fix", "extend_ownership", "lesson_resolve", "repair", "docreview_lenses", "docreview_consolidate", "docreview_resolve", "docreview_close"] as const),
       slug: Type.Optional(Type.String()),
       requirement: Type.Optional(Type.String()),
       phase: Type.Optional(Type.String()),
+      count: Type.Optional(Type.Number({ description: "budget_extend: extra subagent calls" })),
       name: Type.Optional(Type.String({ description: "step id, counter name, approval name, slice id, artifact name" })),
       status: Type.Optional(Type.String()),
       agent: Type.Optional(Type.String()),
@@ -440,7 +441,20 @@ export default function (pi: ExtensionAPI) {
                 probs.push(...checkGate(cwd, st).extra);
                 if (probs.length) throw new Error(`cannot enter ${p.phase}:\n- ${probs.join("\n- ")}`);
               }
-              st.phase = p.phase; return `phase=${p.phase}`;
+              st.phase = p.phase;
+              if (p.phase === "implement") { try { const sl = readJson(path.join(cwd, featureDir(), "plan.json")).slices.length; const need = forecastCalls({ slices: sl, repos: Math.max(1, Object.keys(st.workspace?.repos || {}).length) }); const cap = withExtra(budgetOf(cwd), extraCalls(path.join(cwd, featureDir()))).maxSubagentCalls; return `phase=implement; budget forecast ~${need} calls${cap != null ? ` vs cap ${cap}${need > cap ? " - FORECAST EXCEEDS CAP, extend with budget_extend" : ""}` : ""}`; } catch { /* no plan */ } }
+              return `phase=${p.phase}`;
+            case "budget_forecast": {
+              let sl = 1; try { sl = readJson(path.join(cwd, featureDir(), "plan.json")).slices.length; } catch { /* no plan yet */ }
+              const repos = Math.max(1, Object.keys(st.workspace?.repos || {}).length);
+              const need = forecastCalls({ slices: sl, repos }); const eff = withExtra(budgetOf(cwd), extraCalls(path.join(cwd, featureDir())));
+              const used = st.usage?.subagentCalls || 0; const cap = eff.maxSubagentCalls;
+              return `forecast ~${need} subagent calls total (${sl} slice(s), ${repos} repo(s)); used ${used}; cap ${cap ?? "none"}${cap != null && need > cap ? ` - FORECAST EXCEEDS CAP: extend with harness_state action=budget_extend count=${need - cap}` : ""}`;
+            }
+            case "budget_extend": {
+              const n = Number(p.count); if (!(n > 0)) throw new Error("count (>0) required");
+              return `budget extended by ${n}; total extension ${extendBudget(path.join(cwd, featureDir()), n)} (record the reason in decisions.md)`;
+            }
             case "pr_record": {
               // provider-neutral: the agent opened the PR by whatever means it discovered; the harness only records it
               if (!p.text || !/^https?:\/\//.test(p.text)) throw new Error("text must be the PR URL (http/https); if no PR could be opened, leave pr.md and report instead");
@@ -760,7 +774,7 @@ export default function (pi: ExtensionAPI) {
         if (!ctx.hasUI) return text(`error: opening PRs needs an interactive confirmation; PR text is in ${featureDir()}/pr*.md. Plan:\n${summary}`);
         if (!(await ctx.ui.confirm("Push branches and open PRs?", `${summary}\n\nOnly relay/${slug} is pushed (no force). One PR per repo via gh.${blocked.length ? "\nRepos with problems will be skipped and reported." : ""}`))) return text("declined by the user; nothing pushed. PR text left in pr*.md");
         const title = (fs.readFileSync(path.join(cwd, featureDir(), "pr.md"), "utf8").match(/^# (.+)$/m)?.[1] ?? slug).replace(/\s*\(.*\)$/, "");
-        const res = (PR.openPrs as any)({ targets, slug, title, existing: st.prs || {}, draft: cfg.draft });
+        const res = (PR.openPrs as any)({ targets, slug, title, existing: st.prs || {}, draft: cfg.draft, command: cfg.command, bases: cfg.bases });
         withState(cwd, (s: any) => {
           s.prs = s.prs || {};
           for (const r of res) if (r.url) s.prs[r.name || "_"] = { url: r.url, branch: r.branch, at: new Date().toISOString() };
@@ -798,6 +812,13 @@ export default function (pi: ExtensionAPI) {
       if (!slug) return text("error: no active feature");
       const cwd = rootOf(ctx);
       const baseRecs: Record<string, any> = {};
+      {
+        // first run on the untouched base commit is the baseline automatically
+        const s0 = readJson(stateFile(cwd));
+        const repoInfos = Object.entries(s0.workspace?.repos || {}) as any[];
+        const untouched = repoInfos.length ? repoInfos.every(([n, i]) => i.baseSha && headOf(path.join(cwd, n)) === i.baseSha) : !!s0.worktree?.baseSha && headOf(cwd) === s0.worktree.baseSha;
+        if (!p.baseline && !p.only && untouched && !RG.loadBaselineChecks(path.join(cwd, featureDir()))) p = { ...p, baseline: true, auto: true };
+      }
       const gatedCheck = async (cmd: string, dir: string, key: string, root: string, q: any) => {
         const base = RG.loadBaselineChecks(path.join(root, featureDir()))?.checks?.[key];
         const reruns = q.baseline ? 0 : Math.max(0, Number(configOf(root).checkReruns ?? 2));
@@ -831,7 +852,7 @@ export default function (pi: ExtensionAPI) {
             rows.push(`${RG.describe(g.status, key)} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
           }
         }
-        if (p.baseline) { const stb = readJson(stateFile(cwd)); RG.saveBaselineChecks(path.join(cwd, featureDir()), stb.worktree?.baseSha || headOf(cwd), baseRecs); return text(`BASELINE RECORDED (pre-existing failures are excluded from later gates; only new failures block)\n${rows.join("\n")}`); }
+        if (p.baseline) { const stb = readJson(stateFile(cwd)); RG.saveBaselineChecks(path.join(cwd, featureDir()), stb.worktree?.baseSha || headOf(cwd), baseRecs); return text(`${p.auto ? "AUTO " : ""}BASELINE RECORDED on the untouched base commit; run relay_checks again after changes (pre-existing failures are excluded from later gates; only new failures block)\n${rows.join("\n")}`); }
         if (Object.keys(results).length) withState(cwd, (st: any) => {         st.checks = { ...st.checks, ...configured }; st.checkResults = { ...st.checkResults, ...results }; return "check results saved"; });
         const verdict = rows.length && !allOk ? "RED" : missing.length || !rows.length ? `NOT GREEN: required check(s) not configured: ${missing.join(", ") || "none ran"}. Configure relay.config.json checks (flat, or per repo: {"<repo>": {build,test,...}})` : "ALL GREEN";
         return text(`${verdict}\n${rows.join("\n")}`);
@@ -856,7 +877,7 @@ export default function (pi: ExtensionAPI) {
         S.writeFileAtomic(path.join(cwd, logRel), log.slice(-20000));
         rows.push(`${RG.describe(g.status, name)} (${logRel})${ok ? "" : "\n" + log.slice(-1500)}`);
       }
-      if (p.baseline) { const stb = readJson(stateFile(cwd)); RG.saveBaselineChecks(path.join(cwd, featureDir()), stb.worktree?.baseSha || headOf(cwd), baseRecs); return text(`BASELINE RECORDED (pre-existing failures are excluded from later gates; only new failures block)\n${rows.join("\n")}`); }
+      if (p.baseline) { const stb = readJson(stateFile(cwd)); RG.saveBaselineChecks(path.join(cwd, featureDir()), stb.worktree?.baseSha || headOf(cwd), baseRecs); return text(`${p.auto ? "AUTO " : ""}BASELINE RECORDED on the untouched base commit; run relay_checks again after changes (pre-existing failures are excluded from later gates; only new failures block)\n${rows.join("\n")}`); }
       if (Object.keys(results).length) withState(cwd, (st: any) => { st.checkResults = { ...st.checkResults, ...results }; return "check results saved"; });
       const missing = requiredChecks(cwd).filter((n) => !checks[n]);
       const verdict = rows.length && !allOk ? "RED" : missing.length || !rows.length ? `NOT GREEN: required check(s) not configured: ${missing.join(", ") || "none ran"}. Set with harness_state action=checks (commands: {build,typecheck,lint,sast,test})` : "ALL GREEN";
@@ -891,7 +912,7 @@ export default function (pi: ExtensionAPI) {
     agent: Type.String(),
     brief: Type.Object({
       objective: Type.String(),
-      outputFormat: Type.String(),
+      outputFormat: Type.Optional(Type.String()),
       guidance: Type.String(),
       boundaries: Type.String(),
       inputs: Type.Array(Type.String(), { description: "full artefact paths" }),
@@ -958,9 +979,10 @@ export default function (pi: ExtensionAPI) {
       let budgetNote = "";
       {
         const { state: bst } = S.loadState(stateFile(cwd), schema("state"));
-        const bp = bst ? (budgetProblem as any)(bst, budgetOf(cwd), p.tasks.length) : null;
-        if (bp) return text(`error: budget exhausted: ${bp}. Stop and ask the user whether to raise relay.config.json budget.`);
-        const bw = bst ? (budgetWarning as any)(bst, budgetOf(cwd)) : null;
+        const effBudget = withExtra(budgetOf(cwd), extraCalls(path.join(cwd, featureDir())));
+        const bp = bst ? (budgetProblem as any)(bst, effBudget, p.tasks.length) : null;
+        if (bp) return text(`error: budget exhausted: ${bp}. Stop and ask the user whether to extend it (harness_state action=budget_extend count=N, or raise relay.config.json budget).`);
+        const bw = bst ? (budgetWarning as any)(bst, effBudget) : null;
         if (bw) budgetNote = bw;
       }
       const lp = (laneProblem as any)(p.tasks);
@@ -982,7 +1004,7 @@ export default function (pi: ExtensionAPI) {
         const slices = p.tasks.map((t: any) => t.slice);
         const wave = plan.order.find((w: string[]) => slices.every((s: string) => w.includes(s)));
         if (p.tasks.some((t: any) => t.agent !== "relay-implementor") || !wave || !plan.independence.parallelizable) {
-          return text("error: parallel implementors only allowed for slices in the same wave of a plan.json that declares independence.parallelizable");
+          return text("error: parallel implementors need (1) every task to be relay-implementor, (2) all slices in one wave of plan.json order, and (3) independence.parallelizable=true in plan.json (declare it only if the slices touch disjoint files). Otherwise run them sequentially (mode single/chain).");
         }
       }
 
@@ -999,7 +1021,7 @@ export default function (pi: ExtensionAPI) {
           return f;
         });
         const missing = t.brief.inputs.filter((f: string) => !fs.existsSync(path.resolve(cwd, f)));
-        if (missing.length) return `error: input files missing: ${missing.join(", ")}. Paths are relative to the worktree root, e.g. ${featureDir()}/spec.md`;
+        if (missing.length) return `error: input files missing: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ` (+${missing.length - 5} more)` : ""}. Paths are relative to the worktree root, e.g. ${featureDir()}/spec.md`;
         let ownedGlobs: string[] = [];
         if (t.agent === "relay-implementor") {
           const sl = plan.slices.find((s: any) => s.id === t.slice);
@@ -1014,7 +1036,7 @@ export default function (pi: ExtensionAPI) {
         const required = requiredOutputs(t.agent, featureDir(), t.slice, t.lane);
         const task = [
           `## Objective\n${sub(b.objective)}`,
-          `## Output format\n${sub(b.outputFormat)}`,
+          `## Output format\n${sub(b.outputFormat || "A concise report in markdown: what you did, evidence, open issues.")}`,
           `## Tools and sources\n${sub(b.guidance)}`,
           `## Boundaries\n${sub(b.boundaries)}`,
           `## Inputs (read in full)\n${b.inputs.map((f: string) => `- ${f}`).join("\n")}`,

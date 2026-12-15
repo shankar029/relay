@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.4
+
+- **Generic dependency-dir linking:** slice worktrees link whatever top-level directories are git-ignored in the repo (no ecosystem list); unlinking removes all top-level symlinks.
+- **Budget forecast + extend:** `harness_state budget_forecast` estimates subagent calls from slice/repo count (shown on `set_phase implement`); `budget_extend count=N` raises the cap (recorded in `reports/budget.json`).
+- **Auto-baseline:** the first unscoped `relay_checks` at the base commit records the baseline automatically.
+- **`pr.command` override:** config template with `{branch} {base} {title} {bodyFile} {dir} {repo}` (shell-quoted); optional `pr.base` map per repo. `gh` remains only as an optional default.
+- **relay_subagent UX:** `outputFormat` optional with a default; shorter missing-input errors; clearer parallel-independence refusal.
+- **Evidence:** 171 unit tests pass (`npm run check`). Not live-verified in this release.
+- **Not done / unverified:** testability check and `fixture-blocked` status, per-repo base map at init, `/relay-init` detection still ecosystem-specific, failing-unit-targeted reruns, real PR flow, POSIX kill, stalled-worker and Copilot-port live items.
+
 ## 0.7.3
 
 - **Baseline-regression gate (tech-neutral):** `relay_checks baseline=true` records each configured check's status/digest on the base commit (`baseline-checks.json`); it never tries to make the baseline green. Later runs gate only on new failures; checks already failing are PRE-EXISTING and excluded, and `pr.md` states what was failing at baseline.
