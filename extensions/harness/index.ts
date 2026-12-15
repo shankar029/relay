@@ -38,7 +38,7 @@ import { situation } from "../../lib/situation.mjs";
 import * as DR from "../../lib/docreview.mjs";
 import { laneProblem, reviewLenses, mergeResearch, consolidateReview, addWaiver, reviewRerun, reviewChangedFiles, openBlocking, resolveFindings, priorReviewBrief, LENS_CHECKLISTS } from "../../lib/fanout.mjs";
 // @ts-ignore
-import { stashPartialWork, enforceOwnership, quarantineStrays, commitArtefacts, addSliceWorktree, commitSliceLeftovers, mergeSlices, removeSliceWorktree, changedSince } from "../../lib/gitflow.mjs";
+import { stashPartialWork, saveWip, restoreWip, enforceOwnership, quarantineStrays, commitArtefacts, addSliceWorktree, commitSliceLeftovers, mergeSlices, removeSliceWorktree, changedSince } from "../../lib/gitflow.mjs";
 const S: any = S_;
 import { RELAY_HOME, loadAgents, runAgent, mapLimit } from "./run.ts";
 import { WatchView } from "./watch.ts";
@@ -310,9 +310,10 @@ export default function (pi: ExtensionAPI) {
           for (const [id, s] of Object.entries<any>(state.steps)) if (s.status === "interrupted") report.runningSteps.push(id);
           if (report.interrupted.length) {
             // a killed worker may have left partial writes in the feature worktree; park them so the re-run starts clean
-            try { if ((stashPartialWork as any)(cwd, `${slug} ${report.interrupted.join(",")}`)) report.stashedPartialWork = true; } catch { /* best effort */ }
+            const wipLabel = `${slug}--${(report.interrupted.find((x: string) => x.startsWith("slice:")) || "slice:feature").slice(6)}`;
+            try { if ((saveWip as any)(cwd, wipLabel)) report.stashedPartialWork = true; } catch { /* best effort */ }
             const wmk = readMarker(cwd);
-            if (wmk?.repos) try { const sr = WS.stashPartialRepos(cwd, wmk.repos, `${slug} ${report.interrupted.join(",")}`); if (sr.length) { report.stashedPartialWork = true; report.stashedRepos = sr; } } catch { /* best effort */ }
+            if (wmk?.repos) try { const sr = WS.saveWipRepos(cwd, wmk.repos, wipLabel); if (sr.length) { report.stashedPartialWork = true; report.stashedRepos = sr; } } catch { /* best effort */ }
           }
           delete state.paused;
           pausedNow = false;
@@ -1040,9 +1041,11 @@ export default function (pi: ExtensionAPI) {
           t.__wt = rd;
         }
         const wcwd: string = t.__wt || cwd;
+        const wipRestored: string[] = [];
         const taskHead = safe(() => git(wcwd, "rev-parse", "HEAD"));
         const taskHeads: Record<string, string> = wsNames ? WS.snapshotHeads(wcwd, wsNames) : {};
         const reverted: string[] = [];
+        if (t.agent === "relay-implementor" && t.slice) for (const d of wsNames ? wsNames.map((n: string) => path.join(wcwd, n)) : [wcwd]) { try { if (fs.existsSync(path.join(d, ".git")) && (restoreWip as any)(d, `${slug}--${t.slice}`)) wipRestored.push(path.basename(d)); } catch { /* best effort */ } }
         const allowedFile = (f: string) => f.startsWith(".ai/") || matchesAny(ownedGlobs, f);
         const testProblems = () => {
           if (t.agent !== "relay-implementor" || plan.slices.find((s: any) => s.id === t.slice)?.kind === "baseline") return [] as string[];
@@ -1091,7 +1094,7 @@ export default function (pi: ExtensionAPI) {
           withState(cwd, (st: any) => { if (t.step) S.finishStep(st, t.step, { status: "interrupted", outputs: [], error: "cancelled" }); if (t.slice) st.slices[t.slice] = { ...(st.slices[t.slice] || {}), status: "interrupted" }; return "cancelled"; });
           if (t.slice && t.agent === "relay-implementor") for (const d of wsNames ? wsNames.map((n: string) => path.join(wcwd, n)) : [wcwd]) {
             // park half-written edits so the re-run (or a later merge) does not trip over them
-            if (fs.existsSync(path.join(d, ".git"))) spawnSync("git", ["stash", "push", "-u", "-m", `relay-cancelled-${t.slice}`, "--", ".", ":(exclude).ai"], { cwd: d, stdio: "ignore" });
+            if (fs.existsSync(path.join(d, ".git"))) { try { (saveWip as any)(d, `${slug}--${t.slice}`); } catch { /* best effort */ } }
           }
           return `### ${t.agent}${t.slice ? ` (${t.slice})` : ""} CANCELLED (${tj.stalledReason() ? `STALLED: ${tj.stalledReason()}; ` : ""}interrupted; re-run it, optionally with a narrower brief)`;
         }
@@ -1110,8 +1113,9 @@ export default function (pi: ExtensionAPI) {
         }
         prev[i] = r.output;
         const missNote = absent.length ? `\nMISSING REQUIRED OUTPUTS: ${absent.join(", ")}. Re-run this worker; do not proceed.` : "";
-        const xrepoNote = (t.agent === "relay-verifier" && wsNames && Object.keys(readJson(stateFile(cwd)).workspace?.repos || {}).length > 1 && !(fs.existsSync(path.join(wcwd, featureDir(), "evidence")) && fs.readdirSync(path.join(wcwd, featureDir(), "evidence")).some((n: string) => /^xrepo-/.test(n)))) ? `\nNO CROSS-REPO EVIDENCE: no evidence/xrepo-* file. Re-run the verifier with an explicit cross-repo scenario, or accept it only with a recorded blocked reason.` : "";        const revNote = reverted.length ? `\nHARNESS REVERTED out-of-ownership changes: ${(summarizeReverts as any)(reverted, configOf(cwd).generated || [])}` : "";
-        return `### ${t.agent}${t.slice ? ` (${t.slice})` : ""} exit=${r.exitCode}${ok ? "" : " FAILED"}\n${r.output || r.stderr.slice(-800)}${missNote}${revNote}${xrepoNote}`;
+        const xrepoNote = (t.agent === "relay-verifier" && wsNames && Object.keys(readJson(stateFile(cwd)).workspace?.repos || {}).length > 1 && !(fs.existsSync(path.join(wcwd, featureDir(), "evidence")) && fs.readdirSync(path.join(wcwd, featureDir(), "evidence")).some((n: string) => /^xrepo-/.test(n)))) ? `\nNO CROSS-REPO EVIDENCE: no evidence/xrepo-* file. Re-run the verifier with an explicit cross-repo scenario, or accept it only with a recorded blocked reason.` : "";        const wipNote = wipRestored.length ? `\nRESTORED WIP from the interrupted earlier run (${wipRestored.join(", ")}); review it, finish the slice, do not start over.` : "";
+        const revNote = reverted.length ? `\nHARNESS REVERTED out-of-ownership changes: ${(summarizeReverts as any)(reverted, configOf(cwd).generated || [])}` : "";
+        return `### ${t.agent}${t.slice ? ` (${t.slice})` : ""} exit=${r.exitCode}${ok ? "" : " FAILED"}\n${r.output || r.stderr.slice(-800)}${missNote}${revNote}${wipNote}${xrepoNote}`;
       };
 
       // Parallel implementors each get their own worktree (sub-branch of the feature branch).
