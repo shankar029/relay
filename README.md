@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.8.0
+## What's new in 0.8.1
+
+- Live-verified a 2-repo feature end to end (per-repo base, forecast, verify, review, PR draft) and a real draft PR on a throwaway repo. Fix: implement phase now requires a recorded baseline. Details and limits in CHANGELOG.md.
+
+## From 0.8.0
 
 Testability gate at design review, `fixture-blocked` verifier status, per-repo base map at init, failing-unit reruns with rerun evidence in logs, `init.detect:false`. Live-measured on a small fixture (auto-baseline, targeted flaky rerun); the rest is unit-tested. See [CHANGELOG.md](CHANGELOG.md).
 

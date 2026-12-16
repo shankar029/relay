@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.1
+
+Measured (live, real pi, 2-repo workspace, orchestrator sonnet-5.5, specialists gpt-6.1-sol, approvals auto-confirmed = SIMULATED, logged in `simulated-approvals.log`):
+- Feature `median-op` ran init (with `bases={"calc-lib":"feat-base"}`; recorded `baseSha` matched `feat-base`) through `pr_draft`: 10 subagent calls, 2.99M tokens, 136 turns (~24 min wall), 2 slices merged, verifier 1 round (4 visible pass, 3/3 holdout), 4 review lenses with 0 findings, `budget_forecast` printed ~22 calls vs cap 40. Doc review was skipped by the orchestrator (not measured).
+- Real PR on a throwaway GitHub repo (archived afterwards): `openPrs` pushed only `relay/demo` and opened a draft PR; push needed credentials supplied via git env config (environment, not a harness bug).
+- Bug found: the auto-baseline only fires if the first `relay_checks` runs on the untouched base; here it ran after slices were merged, so the PR said "Baseline: not recorded". Fix: `set_phase implement` is now blocked until a baseline is recorded (`baseline:false` opts out).
+
+Unit-tested only / not exercised in this run: `verify_fix`, `extend_ownership`, `budget_extend`, `fixture-blocked`, stall watchdog (verified live in 0.6.x), POSIX process-group kill (no WSL/Linux here; Git Bash only), doc-review over-specification, Copilot gates (documented as instruction-only in `copilot-host.md`; not enforced). Not tested: any non-GitHub PR host, the `pr_record` harness action live (PR created via the lib directly).
+
 ## 0.8.0
 
 - **Testability gate:** design.md must contain a `## Testability` section naming a fixture/control for every scenario in features.json (blocks `design-review`; `testability:false` opts out).

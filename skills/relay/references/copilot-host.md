@@ -15,7 +15,7 @@ Read this when the host is GitHub Copilot (CLI or VS Code agent mode) instead of
 
 ## What is NOT enforced here
 
-Instruction-only (nothing stops a worker that ignores it): ownership of files per slice and the ownership revert, the test gate (changed behaviour without test changes), the budget cap and token counts, the review-round cap, the autonomy level, and separate processes per worker. After every worker returns, check `git diff --stat` yourself and revert out-of-ownership changes.
+Instruction-only (nothing stops a worker that ignores it): ownership of files per slice and the ownership revert, the test gate (changed behaviour without test changes), the budget cap and token counts, the review-round cap, the baseline-before-implement gate, the testability gate, the fixture-blocked gate, the budget forecast, `pr_record`, the autonomy level, and separate processes per worker. After every worker returns, check `git diff --stat` yourself and revert out-of-ownership changes.
 
 Enforced only if the optional `preToolUse` hook is installed: the holdout read block, per-role write permissions on `.ai/<slug>/`, `.git`, installed-dependency directories, `.env`, `AGENTS.md`, `README.md`; the bash write-confinement guard; `git push` block; commit only by `relay-implementor`. The hook identifies the role from the subagent's agent name, so it does not guard the root session unless `RELAY_ROLE=relay` is set, and it cannot see per-slice ownership globs.
 

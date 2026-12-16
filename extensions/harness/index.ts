@@ -1361,6 +1361,7 @@ export default function (pi: ExtensionAPI) {
         problems = phaseRequires(nextPhase, featureDir()).filter((f: string) => !fs.existsSync(path.join(cwd, f))).map((f: string) => `missing ${f}`);
         const cg = checkGate(cwd, state);
         problems.push(...(phaseProblems as any)({ lessons: (loadLessons as any)(cwd), phase: nextPhase, cwd, featureDir: featureDir(), state, schemas: gateSchemas(), threshold: satThreshold(cwd), requiredApprovals: (requiredApprovals as any)(configOf(cwd)), requiredChecks: cg.required, head: cg.head, docReview: DR.docReviewConfig(configOf(cwd), "spec").enabled, testability: configOf(cwd).testability !== false }), ...cg.extra);
+        if (nextPhase === "implement" && cg.required.length && configOf(cwd).baseline !== false && !RG.loadBaselineChecks(path.join(cwd, featureDir()))) problems.push("no baseline recorded: run relay_checks baseline=true on the untouched base before the first slice (or set relay.config.json baseline=false)");
       } catch (e: any) { problems.push(`gate check failed: ${e.message}`); }
     }
     const jobs = reconcileJobs(readJobs(runtimeDir(cwd, slug!))) as any[];
