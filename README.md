@@ -1,6 +1,16 @@
 # Relay
 
-## What's new in 0.8.2
+## What's new in 0.8.3
+
+Optional needs-human notification adapter (`lib/notify.mjs`; no host logic in core, prompts or agents).
+
+- Config `notify`: `adapter` auto|orca|off (default auto), `command` (generic template with `{event} {title} {message} {slug} {cwd}`, shell-quoted, wins over the host adapter), `events` (approval, question, escalation, cap, pr, finished, failed), `timeoutMs` (default 10000).
+- Orca detection uses documented env only (`ORCA_TERMINAL_HANDLE`, `ORCA_CLI_COMMAND`). Inside Orca it runs `worktree set --worktree path:<cwd> --unread --comment <text>` (documented CLI), which raises the workspace's unread dot.
+- Additive and non-blocking: fire-and-forget with timeout; the in-session notices are unchanged; failure or no route falls back silently.
+- Hooks: approvals, questions, waivers, cap hits, orchestrator-hung escalation, PR confirm, finished, finalize refused.
+
+Measured: 183/183 tests (5 new: detection, routing, off/events, command quoting, fallback). Live: Orca 1.4.309 is installed but was not running, so the failure path was measured (exit 1 in ~1.8 s, fallback invoked). Success path in a running Orca is UNVERIFIED live.
+## From 0.8.2
 
 - Fix: `verify_fix` now really clears resolved findings (free round). Doc review can no longer be skipped on size alone. `/relay-init` detection is config-driven (`init.detect`, `init.detectors`, `init.checks`). Live-verified budget/ownership/PR-record flows and a real throwaway-repo PR; limits in CHANGELOG.md.
 

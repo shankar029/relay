@@ -53,6 +53,12 @@ const I: any = I_;
 import { runtimeDir, readJobs, writeJobs, upsertJob, reconcileJobs, applyEvent, buildSnapshot, renderTop, renderBottom, discoverFeatures, readLogLines } from "../../lib/status.mjs";
 // @ts-ignore plain ESM helper
 import { listWorktrees } from "../../lib/worktree.mjs";
+import { notify as hostNotify } from "../../lib/notify.mjs";
+
+// Additive needs-human routing (optional adapter, never blocks); the in-session notice is unchanged.
+const humanNotify = (cwd: string, kind: string, title: string, message: string, slugName?: string, ui?: any) => {
+  try { hostNotify({ kind, title, message, slug: slugName, cwd }, { config: configOf(cwd), fallback: () => {} }); } catch { /* never block */ }
+};
 
 function defaultBranch(cwd: string): string {
   try { return git(cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); } catch { /* no remote */ }
@@ -364,6 +370,7 @@ export default function (pi: ExtensionAPI) {
           if (!ctx.hasUI) return text("error: waive_review needs the human to confirm (no UI available)");
           const cit = String(p.text || ""), why = String(p.message || "");
           let okc = false;
+          humanNotify(cwd, "escalation", "Waive review finding?", cit, slug);
           try { okc = await ctx.ui.confirm("Waive review finding?", `${cit}\n\nReason: ${why}\n\nThe finding stays in review.md marked WAIVED and is listed as a caveat.`); } catch (e: any) { return text(`error: waiver confirmation failed (${e?.message || e}); nothing was recorded, retry`); }
           if (!okc) return text("waiver declined by the user (nothing recorded)");
           const w: any = (addWaiver as any)(cwd, featureDir(), cit, why);
@@ -524,6 +531,7 @@ export default function (pi: ExtensionAPI) {
             case "counter": {
               const caps = capsOf(configOf(cwd));
               const r = S.bump(st, p.name, p.cap ?? capFor(p.name, caps));
+              if (r.exceeded) humanNotify(cwd, "cap", `${p.name} cap reached`, `${p.name}: ${r.count}/${r.cap}; needs your decision`, slug);
               let np = "";
               if (p.text) { const n: any = noProgress(cwd, featureDir(), p.name, String(p.text).split(/[\n;]/).map((s) => s.trim()).filter(Boolean), caps.noProgress); if (n.stalled) np = ` ${n.message}`; }
               return `${p.name}: ${r.count}/${r.cap}${r.exceeded ? " CAP EXCEEDED: escalate to the user" : ""}${np}`;
@@ -536,7 +544,7 @@ export default function (pi: ExtensionAPI) {
               return `slice ${p.name} ${p.status}`;
             case "checks": st.checks = { ...st.checks, ...p.commands }; return "checks saved";
             case "question":
-              st.pendingQuestions.push(p.text); return "question queued";
+              st.pendingQuestions.push(p.text); humanNotify(cwd, "question", "Question for you", String(p.text), slug); return "question queued";
             case "answer":
               st.pendingQuestions = st.pendingQuestions.filter((q: string) => !matchQuestion(q, p.text)); return "question cleared";
             case "artifact": {
@@ -551,9 +559,10 @@ export default function (pi: ExtensionAPI) {
           const c = (commitArtefacts as any)(cwd, featureDir(), `relay: ${slug} artefacts (spec, design, plan, evidence, pr.md)`);
           if (!c.ok) {
             withState(cwd, (st: any) => { st.phase = "pr"; });
-            return text(`finalize refused: ${c.error}`);
+            humanNotify(cwd, "failed", "Finalize refused", String(c.error), slug); return text(`finalize refused: ${c.error}`);
           }
           S.releaseLock(lock());
+          humanNotify(cwd, "finished", "Run finished", "Feature is done; review pr.md and use relay_pr to open PRs", slug);
           const fst = readJson(stateFile(cwd));
           if (fst.workspace) {
             const sums = WS.repoSummaries(cwd, fst.workspace);
@@ -782,6 +791,7 @@ export default function (pi: ExtensionAPI) {
         if (p.action === "plan") return text(summary);
         const blocked = plan.filter((x: any) => x.problems.length && !x.existing);
         if (!ctx.hasUI) return text(`error: opening PRs needs an interactive confirmation; PR text is in ${featureDir()}/pr*.md. Plan:\n${summary}`);
+        humanNotify(cwd, "pr", "Confirm push and PR", "Relay is ready to push relay/" + slug + " and open PRs", slug);
         if (!(await ctx.ui.confirm("Push branches and open PRs?", `${summary}\n\nOnly relay/${slug} is pushed (no force). One PR per repo via gh.${blocked.length ? "\nRepos with problems will be skipped and reported." : ""}`))) return text("declined by the user; nothing pushed. PR text left in pr*.md");
         const title = (fs.readFileSync(path.join(cwd, featureDir(), "pr.md"), "utf8").match(/^# (.+)$/m)?.[1] ?? slug).replace(/\s*\(.*\)$/, "");
         const res = (PR.openPrs as any)({ targets, slug, title, existing: st.prs || {}, draft: cfg.draft, command: cfg.command, bases: cfg.bases });
@@ -807,6 +817,7 @@ export default function (pi: ExtensionAPI) {
         return text(`${p.name}: AUTO-APPROVED (autonomy=autonomous; no human reviewed this). Proceed.`);
       }
       if (!ctx.hasUI) return text("error: no interactive UI; ask the user in chat and wait");
+      humanNotify(rootOf(ctx), "approval", `Approve ${p.name}?`, p.message, slug);
       const ok = await ctx.ui.confirm(`Approve ${p.name}?`, p.message);
       withState(rootOf(ctx), (st: any) => { st.approvals[p.name] = ok ? "approved" : "rejected"; });
       return text(ok ? `${p.name}: approved` : `${p.name}: rejected; ask the user for feedback and loop`);
@@ -1345,6 +1356,7 @@ export default function (pi: ExtensionAPI) {
     else if (d.action === "escalate") {
       orch.wakeAt = 0; orchMark();
       orchStatus("⚠ orchestrator hung; needs you");
+      humanNotify(rootOf(uiCtx), "escalation", "Orchestrator hung", String(d.reason), slug);
       uiCtx.ui?.notify?.(`Relay: ${d.reason}; ${orch.retries} automatic retries did not help. Run /relay-unstick to retry once more, or check the model/provider and use --resume.`, "error");
       try { uiCtx.abort?.(); } catch { /* ignore */ }
     } else if (orch.warned && !orch.wakeAt) { orch.warned = false; orchStatus(""); }
