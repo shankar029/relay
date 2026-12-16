@@ -386,7 +386,7 @@ export default function (pi: ExtensionAPI) {
           let items: any; try { items = JSON.parse(p.text); } catch { return text("error: text must be JSON [{citation, commit}]"); }
           const r: any = (resolveFindings as any)(cwd, featureDir(), Array.isArray(items) ? items : []);
           if (!r.ok) return text(`error: ${r.error}`);
-          const c = (consolidateReview as any)(cwd, featureDir(), schema("review-lens"), null);
+          const c = (consolidateReview as any)(cwd, featureDir(), schema("review-lens"), null, { free: true });
           return text(c.ok ? JSON.stringify({ resolved: r.resolved, ...c }) : `resolved recorded; consolidate failed: ${c.error}`);
         }
         if (p.action === "extend_ownership") {
@@ -417,6 +417,7 @@ export default function (pi: ExtensionAPI) {
             const r: any = DR.resolveDocReview(cwd, featureDir(), doc, ds);
             return text(r.ok ? JSON.stringify(r) : `error: ${r.error}`);
           }
+          if (p.status === "skip" && DR.docReviewConfig(configOf(cwd), doc).enabled && configOf(cwd).docReview?.allowSkip !== true) return text(`error: skipping the ${doc} document review is not allowed on size alone. Run docreview_lenses/docreview_consolidate (one round is enough for a small change), or set relay.config.json docReview.allowSkip=true / docReview.enabled=false if the human decided to skip.`);
           const r: any = DR.closeDocReview(cwd, featureDir(), doc, p.status || "", p.text || "");
           return text(r.ok ? `${doc} review ${r.status}` : `error: ${r.error}`);
         }
@@ -591,7 +592,7 @@ export default function (pi: ExtensionAPI) {
       const st: any = fs.existsSync(stateP) ? readJson(stateP) : { applied: [], skipped: [], written: [] };
       const save = () => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(stateP, JSON.stringify(st, null, 2)); };
       // init.detect=false (relay.config.json) disables built-in candidate-command detection; the scout agent then discovers every command itself
-      const detectFor = (dir: string) => { const d: any = I.detect(dir); return configOf(base0).init?.detect === false ? { ...d, checks: {} } : d; };
+      const detectFor = (dir: string) => (I as any).applyInitConfig(I.detect(dir), dir, configOf(base0).init || {});
       const detection = () => {
         if (!wsMode) return detectFor(cwd);
         // workspace root: repos with a UI decide verifier tooling; checks are per repo (use repo=<name>)

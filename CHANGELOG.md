@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.2
+
+Bugs found by driving the real extension (tools loaded in a host harness, real git repos) and fixed:
+- **`verify_fix` never cleared findings**: `consolidate_review` ignored `resolved-findings.json`, so a resolved blocker still blocked, and the targeted consolidation consumed a review round. Now resolved findings are marked `RESOLVED in <sha>` and the verdict flips to approve; the verify_fix consolidation is free (round stayed 1). Regression test in `test/v080.test.mjs`.
+- **Doc review was skipped on size alone** (the prompt told the orchestrator to). `docreview_close status=skip` is now rejected unless `docReview.allowSkip=true` or doc review is disabled; prompts updated.
+- **`/relay-init` detection** is now configurable: `init.detect:false` drops every built-in guess, `init.detectors` declares marker files/stacks/checks, `init.checks` pins commands (`applyInitConfig`).
+
+Measured live (real harness code, real git; disclosed: driven by script, not an LLM; confirm dialogs auto-answered = SIMULATED):
+- `verify_fix`: blocker raised, commit not touching/nonexistent rejected, real fix commit accepted, verdict approve, review round stayed 1.
+- `extend_ownership`: recorded in decisions.md. `budget_forecast` (~18 vs cap 3, flagged), over-cap refusal at 8/8, `budget_extend` +5 then +10 lifted it. `fixture-blocked` blocked the review gate with the expected message (gate called on real files; full `set_phase` chain not run).
+- `pr_record` plus `relay_pr plan/open` on a real throwaway GitHub repo (archived afterwards): pushed only `relay/demo2`, opened a real PR, recorded the URL in `state.prs`. The one confirm dialog ("Push branches and open PRs?") was answered by the script, not a human.
+- Doc review live (real pi, sonnet-5.5 orchestrator, sol specialists, tiny change): spec 1 round / 0 findings, design 1 round / 2 minor findings (declined), 11 doc-reviewer calls, 232K of 695K tokens, 14 calls total = the whole budget of 14; ~10.5 min wall. Narrowing lenses via `docReview.lenses` is documented, not re-measured.
+- POSIX process-tree kill: the `runShell` grandchild-kill test runs unskipped on the ubuntu and macOS CI jobs (see CI for this release); no WSL/Linux locally.
+
+Not verified / limits: a human-answered confirm dialog; the full `set_phase` chain with fixture-blocked via a real verifier; verify_fix/extend_ownership driven by a real LLM orchestrator; Copilot gates remain instruction-only (listed in `copilot-host.md`, now including the baseline, testability, fixture-blocked, budget-forecast and `pr_record` rules); a non-GitHub PR host.
+
 ## 0.8.1
 
 Measured (live, real pi, 2-repo workspace, orchestrator sonnet-5.5, specialists gpt-6.1-sol, approvals auto-confirmed = SIMULATED, logged in `simulated-approvals.log`):

@@ -1,6 +1,6 @@
 # Doc review (spec and design)
 
-Skipped when `docReview.enabled` is false or the change is tiny (`docreview_close` skip + reason).
+Skipped only when `docReview.enabled` is false or `docReview.allowSkip` is true (human decision); never on change size alone. The harness rejects `docreview_close status=skip` otherwise. A small change still gets one round. Measured on a tiny change: one round each for spec and design cost 11 reviewer calls (~232K tokens, a third of the run); for small changes narrow the lenses with `docReview.lenses` (for example `{"spec":["comprehension","critic"],"design":["readiness","codebase"]}`).
 
 1. `docreview_lenses name=spec|design` returns the lanes. Run them as ONE parallel `relay_subagent` call of `relay-doc-reviewer` (background, one lane each; fresh context, they see only the document).
 2. `docreview_consolidate name=<doc>` counts a round (cap `docReview.maxRounds`, default 5, counter `docreview-<doc>`) and merges the lanes. Fix any lane error and re-run it; never treat a missing lens as clean.

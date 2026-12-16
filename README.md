@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.8.1
+## What's new in 0.8.2
+
+- Fix: `verify_fix` now really clears resolved findings (free round). Doc review can no longer be skipped on size alone. `/relay-init` detection is config-driven (`init.detect`, `init.detectors`, `init.checks`). Live-verified budget/ownership/PR-record flows and a real throwaway-repo PR; limits in CHANGELOG.md.
+
+## From 0.8.1
 
 - Live-verified a 2-repo feature end to end (per-repo base, forecast, verify, review, PR draft) and a real draft PR on a throwaway repo. Fix: implement phase now requires a recorded baseline. Details and limits in CHANGELOG.md.
 
