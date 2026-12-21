@@ -1176,6 +1176,7 @@ export default function (pi: ExtensionAPI) {
             .map((f: string) => ({ path: posix(f), sha256: S.sha256File(path.join(wcwd, f)) }));
           withState(cwd, (st: any) => { S.finishStep(st, t.step, { status: ok ? "done" : "failed", outputs, error: ok ? undefined : (absent.length ? `missing outputs: ${absent.join(", ")}` : r.errorMessage || r.stderr.slice(-500)) }); if (t.agent === "relay-verifier" && ok) S.bump(st, "verify-rounds", capsOf(configOf(cwd)).verify); return "ok"; });
         }
+        if (!ok) humanNotify(cwd, "failed", `Worker failed: ${t.agent}${t.step ? ` (${t.step})` : ""}`, String(absent.length ? `missing outputs: ${absent.join(", ")}` : r.errorMessage || (r.stderr || "").slice(-200)), slug);
         prev[i] = r.output;
         const missNote = absent.length ? `\nMISSING REQUIRED OUTPUTS: ${absent.join(", ")}. Re-run this worker; do not proceed.` : "";
         const xrepoNote = (t.agent === "relay-verifier" && wsNames && Object.keys(readJson(stateFile(cwd)).workspace?.repos || {}).length > 1 && !(fs.existsSync(path.join(wcwd, featureDir(), "evidence")) && fs.readdirSync(path.join(wcwd, featureDir(), "evidence")).some((n: string) => /^xrepo-/.test(n)))) ? `\nNO CROSS-REPO EVIDENCE: no evidence/xrepo-* file. Re-run the verifier with an explicit cross-repo scenario, or accept it only with a recorded blocked reason.` : "";        const wipNote = wipRestored.length ? `\nRESTORED WIP from the interrupted earlier run (${wipRestored.join(", ")}); review it, finish the slice, do not start over.` : "";

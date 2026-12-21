@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.4
+
+Live verification of the notification adapter, plus worker-failure notices.
+
+- Measured live (Orca 1.4.309 running): the adapter's `orca worktree set --worktree path:<cwd> --unread --comment` call succeeded without fallback; `orca worktree ps` then showed `unread: true` and the comment text on the target workspace (state restored afterwards). This was run from a plain shell with `notify.adapter: "orca"`, not from inside an Orca terminal.
+- New: a failed worker (missing outputs or error) now raises a `failed` notification through the adapter.
+- 183/183 tests, typecheck clean.
+
+Still UNVERIFIED: env auto-detection from a real Orca terminal; whether a person sees the unread dot (no human check was made); fallback outside Orca live (unit-tested only); human-answered confirms; real-LLM-driven verify_fix/extend_ownership; fixture-blocked via a real verifier; lens narrowing re-measure; non-GitHub PR host via pr.command. These were not run in this release.
 ## 0.8.3
 
 Optional needs-human notification adapter (`lib/notify.mjs`; no host logic in core, prompts or agents).
