@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.9.2
+## What's new in 0.10.0
+
+Copilot handlers gain `waive_review`, `lesson_add`, `lessons_for`, `unlock` (unit-tested only; in `-p` mode the waiver confirmation is orchestrator-reported and unverified). CI no longer blocks on a missing macOS runner. Not ported to Copilot: multi-repo, watchdog/stall kill, notifications. Details: [CHANGELOG](CHANGELOG.md).
+
+## From 0.9.2
 
 First full requirement-to-PR run on Copilot (throwaway repo, real PR): 56 worker calls, 357k worker tokens, spec/design doc review 2/5 rounds, 19/19 scenarios passing, 1 code-review round. Fixes: orchestrator can write requirement.md, slice worktrees get approved artefacts, merged slices recorded, `relay_set_passes` over MCP, `lane` briefs built by the harness, new `relay_pr` tool. Limits: approvals were operator-simulated in `-p` mode; interactive ask_user and several ports (multi-repo, watchdogs, notifications) unverified. Details: [CHANGELOG](CHANGELOG.md).
 

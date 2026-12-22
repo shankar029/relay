@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0
+
+Ports more gates to the Copilot handlers and keeps CI from being blocked by a missing macOS runner.
+
+**Added (unit-tested only, not run live):** `waive_review`, `lesson_add` (still needs the same failure twice), `lessons_for` and `unlock` on the host-neutral handlers and the MCP `harness_state` tool. `finalize` (including the evidence audit) and lens narrowing in `consolidate_review` already share the pi code path.
+
+**Caveats:** with `-p` / no interactive channel, `waive_review` accepts the orchestrator's reported `decision=approved` and records the waiver as "orchestrator-reported user confirmation; unverified on this host", so it is not human-enforced there. With an interactive `ask` channel it asks the user. `unlock` is a no-op on Copilot (no session lock).
+
+**CI:** jobs have `timeout-minutes: 20`; the macOS job is `continue-on-error`, so a missing runner (as in v0.9.1 and v0.9.2, where the job never started) no longer fails the workflow. macOS still runs when a runner is available.
+
+**Not ported to Copilot:** multi-repo workspaces, watchdog/stall kill, notifications. Unverified on Copilot: interactive ask_user, MCP elicitation.
+
 ## 0.9.2
 
 Copilot end-to-end run on a throwaway repo (requirement to a real GitHub PR) and the five gaps it exposed.
