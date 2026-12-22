@@ -50,7 +50,7 @@ import * as WI from "../../lib/wsinit.mjs";
 import * as PR from "../../lib/prs.mjs";
 const I: any = I_;
 // @ts-ignore plain ESM helper
-import { runtimeDir, readJobs, writeJobs, upsertJob, reconcileJobs, applyEvent, buildSnapshot, renderTop, renderBottom, discoverFeatures, readLogLines } from "../../lib/status.mjs";
+import { runtimeDir, readJobs, writeJobs, upsertJob, reconcileJobs, applyEvent, buildSnapshot, renderTop, renderBottom, discoverFeatures, ownFeature, readLogLines } from "../../lib/status.mjs";
 // @ts-ignore plain ESM helper
 import { listWorktrees } from "../../lib/worktree.mjs";
 import { notify as hostNotify } from "../../lib/notify.mjs";
@@ -279,13 +279,14 @@ export default function (pi: ExtensionAPI) {
             excludeHarnessFiles(wt.path);
           }
           cwd = wt ? wt.path : repoCwd;
+          const prevSlug = slug, prevRoot = root;
           slug = p.slug;
-          if (fs.existsSync(stateFile(cwd))) { slug = undefined; return text(`error: feature already exists${wt ? ` in ${cwd}` : ""}; use open`); }
+          if (fs.existsSync(stateFile(cwd))) { slug = prevSlug; return text(`error: feature already exists${wt ? ` in ${cwd}` : ""}; use open`); }
           root = cwd;
           fs.mkdirSync(path.join(cwd, featureDir(), "evidence"), { recursive: true });
           fs.mkdirSync(path.join(cwd, featureDir(), "reports"), { recursive: true });
           const lk = S.acquireLock(lock());
-          if (!lk.ok) { slug = undefined; root = undefined; return text("error: lock held"); }
+          if (!lk.ok) { slug = prevSlug; root = prevRoot; return text("error: lock held"); }
           const worktree = wt ? { path: wt.path, branch: wt.branch, base: wt.base, ...(wt.baseSha ? { baseSha: wt.baseSha } : {}) } : undefined;
           const ns: any = S.newState({ slug, requirement: p.requirement, worktree });
           if (wsInit) ns.workspace = wsInit;
@@ -299,8 +300,9 @@ export default function (pi: ExtensionAPI) {
         }
         if (p.action === "open") {
           if (pausedNow) return text("error: Relay is paused (/relay-pause). Do not re-open or re-launch workers; wait for the user to run /relay-resume.");
+          const prevSlug = slug, prevRoot = root;
           slug = p.slug;
-          if (!slug) return text("error: slug required");
+          if (!slug) { slug = prevSlug; return text("error: slug required"); }
           const found = p.worktree === false ? undefined : (() => {
             try {
               const wc = WS.containerPath(path.resolve(repoCwd), slug);
@@ -309,10 +311,10 @@ export default function (pi: ExtensionAPI) {
             } catch { return undefined; }
           })();
           cwd = found ? found.path : repoCwd;
-          if (!fs.existsSync(stateFile(cwd))) { slug = undefined; return text(`error: no .ai/${p.slug}/state.json in ${cwd}${found ? "" : ` (no worktree on branch ${branchFor(p.slug)} found)`}`); }
+          if (!fs.existsSync(stateFile(cwd))) { slug = prevSlug; return text(`error: no .ai/${p.slug}/state.json in ${cwd}${found ? "" : ` (no worktree on branch ${branchFor(p.slug)} found)`}`); }
           root = cwd;
           const lk = S.acquireLock(lock(), { takeover: !!p.takeover });
-          if (!lk.ok) { slug = undefined; root = undefined; return text(`lock held by pid ${lk.pid} since ${lk.timestamp} (stale=${lk.stale}). If stale, confirm with the user and retry with takeover=true.`); }
+          if (!lk.ok) { slug = prevSlug; root = prevRoot; return text(`lock held by pid ${lk.pid} since ${lk.timestamp} (stale=${lk.stale}). If stale, confirm with the user and retry with takeover=true.`); }
           if (found) excludeHarnessFiles(found.path);
           const { state, errors } = S.loadState(stateFile(cwd), schema("state"));
           if (!state) return text(`state.json corrupt/invalid: ${errors.join("; ")}. Re-run the producing step.`);
@@ -1245,7 +1247,10 @@ export default function (pi: ExtensionAPI) {
     try {
       if (!uiCtx?.hasUI) return;
       const t = target();
-      if (!t) return;
+      if (!t) {
+        if (lastKey !== "idle") { lastKey = "idle"; uiCtx.ui.setWidget("relay-pipeline", undefined); uiCtx.ui.setWidget("relay-steps", undefined, { placement: "belowEditor" }); uiCtx.ui.setStatus("relay", "relay idle (no active feature)"); }
+        return;
+      }
       const { state } = S.loadState(path.join(t.root, ".ai", t.slug, "state.json"), schema("state"));
       if (!state) return;
       let plan: any = null;
@@ -1313,12 +1318,8 @@ export default function (pi: ExtensionAPI) {
   const startUi = (ctx: any) => {
     uiCtx = ctx;
     if (!ctx.hasUI) return;
-    try {
-      let roots: string[];
-      try { roots = (listWorktrees(ctx.cwd) as any[]).map((w) => w.path); } catch { roots = [ctx.cwd]; } // non-git workspace parent
-      const open = (discoverFeatures(roots) as any[]).find((f) => f.phase !== "done");
-      if (open) view = { slug: open.slug, root: open.root };
-    } catch { /* not a git repo */ }
+    // A new session starts clean: only a feature in this session's own cwd may be shown, never one from another worktree.
+    try { view = (ownFeature as any)(ctx.cwd); } catch { view = undefined; }
     lastKey = "";
     refresh();
     if (!timer) { timer = setInterval(refresh, 1000); (timer as any).unref?.(); }
@@ -1415,10 +1416,23 @@ export default function (pi: ExtensionAPI) {
     handler: async (_a: string, ctx: any) => { try { ctx.abort(); } catch { /* ignore */ } orch.wakeAt = 0; orchStatus(""); ctx.ui.notify("Orchestrator turn aborted. Say what to do next, or /relay-resume.", "info"); },
   });
 
+  const otherFeatures = (ctx: any): any[] => {
+    let roots: string[];
+    try { roots = (listWorktrees(ctx.cwd) as any[]).map((w) => w.path); } catch { roots = [ctx.cwd]; }
+    return (discoverFeatures(roots) as any[]).filter((f) => f.phase !== "done");
+  };
   const openWatch = async (ctx: any, focus?: string) => {
     uiCtx = ctx;
-    const t = target();
-    if (!t || !ctx.hasUI) { ctx.ui?.notify?.("No active Relay feature to watch", "info"); return; }
+    let t = target();
+    // Explicit only: `/relay-watch <slug> [worker]` views another feature read-only; it never changes this session's feature or widgets.
+    const [first, ...restArgs] = (focus || "").split(/\s+/).filter(Boolean);
+    const other = first ? otherFeatures(ctx).find((f) => f.slug === first) : undefined;
+    if (other) { t = { slug: other.slug, root: other.root }; focus = restArgs.join(" ") || undefined; }
+    if (!t || !ctx.hasUI) {
+      const others = ctx.hasUI ? otherFeatures(ctx) : [];
+      ctx.ui?.notify?.(`No active Relay feature to watch${others.length ? `. Other unfinished features (use /relay-watch <slug>): ${others.map((f) => f.slug).join(", ")}` : ""}`, "info");
+      return;
+    }
     const dir = runtimeDir(t.root, t.slug);
     await ctx.ui.custom((tui: any, theme: any, _kb: any, done: (v: undefined) => void) => new WatchView(tui, theme, dir, done, focus), {
       overlay: true,
