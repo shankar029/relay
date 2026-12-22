@@ -11,6 +11,7 @@ Read this when the host is GitHub Copilot (CLI or App) instead of pi. The workfl
 | `relay_approval` | Ask the user in chat (use `ask_user` when available) and wait, then call `relay/relay_approval` with `decision=approved` or `rejected` to record it. Never record a decision the user did not give. |
 | `relay_checks` | `relay/relay_checks` (baseline, reruns, no-regression). |
 | `relay_secret_scan` | `relay/relay_secret_scan`. |
+| `relay_pr` | `relay/relay_pr`: plan, then (after the user confirms and you record `relay_approval name=pr decision=approved`) open. Review, doc-review, repair, ownership and lesson actions are `harness_state` actions as in pi. |
 | Per-slice worktrees | Created and merged by `relay_subagent`. |
 
 ## What is enforced

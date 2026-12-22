@@ -28,7 +28,7 @@ test("mcp: initialize, list, call, error mapping", async () => {
 
 test("child mode hides orchestrator-only tools", () => {
   const h = createHandlers({ cwd: repo() });
-  const names = buildTools(h).filter((t) => !t.orchestratorOnly).map((t) => t.name);
+  const names = buildTools(h).filter((t) => !t.orchestratorOnly && !t.verifierOnly).map((t) => t.name);
   assert.deepEqual(names, ["relay_secret_scan"]);
 });
 
@@ -92,12 +92,15 @@ test("runner: two implementors run in parallel in isolated worktrees, ownership 
   await h.harnessState({ action: "init", slug: "par", requirement: "r" });
   const wt = h.self.root; const fd = ".ai/par";
   fs.writeFileSync(path.join(wt, fd, "plan.json"), JSON.stringify({ slices: [{ id: "s1", files: { own: ["one/**"] }, tests: [] }, { id: "s2", files: { own: ["two/**"] }, tests: [] }] }));
+  fs.writeFileSync(path.join(wt, fd, "seed.md"), "approved"); fs.mkdirSync(path.join(wt, fd, "holdout"), { recursive: true }); fs.writeFileSync(path.join(wt, fd, "holdout", "h.json"), "{}");
   const fake = path.join(tmp(), "fake.mjs");
   fs.writeFileSync(fake, `import fs from "node:fs"; import path from "node:path";
 const task = process.argv[process.argv.indexOf("-p") + 1];
 const [dir] = task.split(" ");
 fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "f.txt"), process.env.RELAY_ROLE + ":" + process.cwd());
 if (dir === "one") fs.writeFileSync("stray.txt", "out of ownership");
+const seeded = fs.existsSync(path.join(process.env.RELAY_FEATURE, "seed.md")) && !fs.existsSync(path.join(process.env.RELAY_FEATURE, "holdout"));
+fs.mkdirSync(path.join(process.env.RELAY_FEATURE, "reports"), { recursive: true }); fs.writeFileSync(path.join(process.env.RELAY_FEATURE, "reports", "impl-" + dir + ".md"), String(seeded));
 await new Promise((r) => setTimeout(r, 400));
 console.log(JSON.stringify({ type: "assistant.message", data: { outputTokens: 11, content: "ok" } }));
 console.log(JSON.stringify({ type: "result", exitCode: 0, usage: { premiumRequests: 1 } }));`);
@@ -113,6 +116,8 @@ console.log(JSON.stringify({ type: "result", exitCode: 0, usage: { premiumReques
   assert.ok(!fs.existsSync(path.join(wt, "stray.txt")));
   assert.notEqual(fs.readFileSync(path.join(wt, "one/f.txt"), "utf8"), fs.readFileSync(path.join(wt, "two/f.txt"), "utf8")); // different cwd per worker
   const st = JSON.parse(fs.readFileSync(path.join(wt, fd, "state.json"), "utf8"));
+  assert.equal(st.slices.s1.status, "merged"); assert.equal(st.slices.s2.status, "merged"); // recorded so set_phase verify is not blocked
+  assert.equal(fs.readFileSync(path.join(wt, fd, "reports", "impl-one.md"), "utf8"), "true"); // slice saw approved artefacts, not holdout; its report came back
   assert.equal(st.usage.tokens, 22); // per-worker tokens recorded in state
   assert.match(await h2.subagent({ agent: "evil", task: "x" }), /relay-\* agent/);
 });
