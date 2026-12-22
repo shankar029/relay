@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.2
+
+Copilot end-to-end run on a throwaway repo (requirement to a real GitHub PR) and the five gaps it exposed.
+
+**Measured (one run, feature "task-priority" on a small todo CLI, Copilot CLI 1.0.126, workers on the host's default model):** 9 operator turns, about 2h40m wall including re-runs after fixes; 56 worker calls, 357,270 worker tokens (orchestrator tokens not counted), 1 premium request per worker call. Spec and design each passed doc review in 2 of 5 rounds; implement 1 slice (a first attempt was discarded after bug 2); verify 3 reports, 16 visible and 3 hidden scenarios passing, 30 project tests passing; code review 1 round with 1 major + 1 minor finding, fixed by a fix-pass implementor and re-reviewed to approve. `relay_pr open` pushed `relay/task-priority` and opened a real PR (shankar029/relay-cop-e2e-93079#1, 6 source files plus artefacts).
+
+**Fixed (each found live, each with a regression test):**
+- `harness_state artifact` can now write `requirement.md`, `decisions.md`, `lessons.md` (text param); before, the orchestrator could not create requirement.md and every gate was blocked.
+- Slice worktrees now get a copy of the approved `.ai/<slug>` artefacts (never holdout/ or state.json); reports are copied back after merge. Before, implementors worked blind and built the wrong thing.
+- Merged slices are recorded in state, so `set_phase verify` is no longer blocked.
+- `relay_set_passes` (verifier-only) is now an MCP tool exposed only to the verifier; installed verifier agents list it.
+- `relay_subagent` accepts `lane`; the harness adds the required output file name, lens checklist and JSON schema for reviewer, doc-reviewer, researcher, spec-writer, architect and verifier. Before, lens reviews wrote the wrong file and `consolidate_review` failed.
+- New MCP actions/tools: `relay_pr` (plan/open, gated on `relay_approval name=pr`), `pr_draft`, `repair`, review/doc-review/verify_fix/extend_ownership/lesson_resolve actions.
+
+**Process note:** a feature worktree keeps the agent files it branched with. After upgrading Relay, commit the reinstall to the base branch and merge it into running feature branches.
+
+**Not verified:** interactive `ask_user` (the run used `-p --no-ask-user`; I acted as the human operator through `--continue` turns, so approvals were simulated and the host cannot verify who answered); MCP elicitation (not implemented); a separate evidence-lint postcheck tool (lint runs inside `pr_draft`); not ported to the Copilot handlers: `waive_review`, multi-repo workspaces, watchdogs/stall kill, notifications, lens narrowing, `lesson_add`/`lessons_for`, `unlock`, finalize evidence audit. Single run, single small repo: numbers are an observation, not a benchmark.
+
 ## 0.9.1
 
 Bug fix: a new pi session starts clean instead of showing another worktree's feature.

@@ -9,8 +9,7 @@ test("copilot generator maps tools and keeps body", () => {
   const src = fs.readFileSync(path.join(import.meta.dirname, "..", "agents", "relay-verifier.md"), "utf8");
   const out = toCopilot(src);
   assert.match(out, /^---\nname: relay-verifier\n/);
-  assert.match(out, /tools: \["read", "search", "execute", "edit"\]/);
-  assert.ok(!out.includes("relay_set_passes\""));
+  assert.match(out, /tools: \["read", "search", "execute", "edit", "relay\/relay_set_passes"\]/);
   assert.equal(parseFrontmatter(out).body.trim(), parseFrontmatter(src).body.trim());
 });
 

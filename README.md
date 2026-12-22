@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.9.1
+## What's new in 0.9.2
+
+First full requirement-to-PR run on Copilot (throwaway repo, real PR): 56 worker calls, 357k worker tokens, spec/design doc review 2/5 rounds, 19/19 scenarios passing, 1 code-review round. Fixes: orchestrator can write requirement.md, slice worktrees get approved artefacts, merged slices recorded, `relay_set_passes` over MCP, `lane` briefs built by the harness, new `relay_pr` tool. Limits: approvals were operator-simulated in `-p` mode; interactive ask_user and several ports (multi-repo, watchdogs, notifications) unverified. Details: [CHANGELOG](CHANGELOG.md).
+
+## From 0.9.1
 
 Bug fix: a new pi session now starts from a clean slate instead of showing another worktree's feature.
 
