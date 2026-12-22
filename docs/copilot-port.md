@@ -1,6 +1,10 @@
 # Copilot port: plan and mapping
 
-Status: a first install path exists (`npm run install:copilot`, see the README "Copilot port" section). Agents, skill and a `preToolUse` guard hook are generated; the harness tools (`relay_*`) are NOT ported.
+Status (0.9.0): plan steps 1-5 are done for the single-repo flow: `lib/handlers.mjs` (host-neutral gates), `mcp/server.mjs` + `lib/mcp.mjs` (stdio MCP), the `preToolUse` guard (`lib/copilot.mjs`), `lib/runner-copilot.mjs` (workers as `copilot -p` processes, implementors in slice worktrees, ownership revert, merge, usage), and installer packaging (agents, skill, hook, runtime, MCP config). Step 6 (full live medium-feature run) is NOT done; only spikes were run (see README "Verified vs unverified"). pi keeps its own fuller implementation in `extensions/harness/`; it is not migrated onto `handlers.mjs`, and there is no config `host` selector yet. Not ported: watchdogs, stall kill, notifications, multi-repo workspaces, doc-review and lens state, lesson/ownership-extension actions, `relay_pr`.
+
+Launch the orchestrator with `RELAY_ROLE=relay copilot --agent relay`; without it the hook applies only the universal rules (state.json, holdout, push gate) to the root session. Approvals are recorded by the orchestrator after it asks the user (`relay_approval decision=`); the host cannot verify who answered.
+
+The sections below are the original plan, kept for reference.
 
 **Enforced on Copilot** (by `scripts/copilot-guard.mjs` / `lib/copilot.mjs`, fail-closed): per-role write guards, holdout read blocks, and the relay-doc-reviewer read/spawn restrictions the hook can see in a tool call.
 **Instruction-only on Copilot** (no code stops a violation): phase gates (`set_phase`), the required-checks and evidence gates (including the evidence audit), counters and loop caps, approvals (`relay_approval`), the situation snapshot and orchestrator watchdog, stall detection and budgets, ownership revert, PR text lint and `relay_pr`. The MCP-server option below remains the route to full parity and is not built. Original plan follows.

@@ -1,23 +1,27 @@
 # Running Relay in GitHub Copilot
 
-Read this when the host is GitHub Copilot (CLI or VS Code agent mode) instead of pi. The workflow in `workflow.md` is unchanged; only the mechanics differ.
+Read this when the host is GitHub Copilot (CLI or App) instead of pi. The workflow in `workflow.md` is unchanged; only the mechanics differ. Launch with `RELAY_ROLE=relay copilot --agent relay`.
 
 ## Substitutions
 
 | pi mechanism | In Copilot |
 |---|---|
-| `relay_subagent` (separate process per worker) | Invoke the `relay-<role>` custom agent with the `agent`/`task` tool. Workers share the session process. For fan-out, issue all calls for a phase in the same turn so they run in parallel. |
-| `harness_state` / `set_phase` | Edit `.ai/<slug>/state.json` by hand. Before each phase change run the gate yourself: confirm the required artefacts exist and validate against `schemas/`. |
-| `relay_approval` | Ask the user in chat and wait. Record the decision in state.json. Never simulate it. |
-| `relay_checks` | Run the repo's test/lint/SAST commands in the shell and save the output under `.ai/<slug>/reports/`. |
-| `relay_secret_scan` | Run a secret scan (for example `gitleaks detect` or `git grep` for key patterns) before committing `.ai/<slug>/`. |
-| Per-slice worktrees | Create them yourself: `git worktree add ../<repo>-<slug>-<slice> -b relay/<slug>/<slice>`; merge back in slice order. |
+| `relay_subagent` | Same name, from the `relay` MCP server (`relay/relay_subagent`). Never use the host's own `task`/`agent` tool for workers. Implementors get their own slice worktree; parallel ones need `independent=true`. |
+| `harness_state` | `relay/harness_state` (init, status, set_phase, step, counter, question, answer, artifact, pr_record, budget_forecast, budget_extend, finalize). Never edit `.ai/<slug>/state.json` by hand; the hook denies it. |
+| `relay_approval` | Ask the user in chat (use `ask_user` when available) and wait, then call `relay/relay_approval` with `decision=approved` or `rejected` to record it. Never record a decision the user did not give. |
+| `relay_checks` | `relay/relay_checks` (baseline, reruns, no-regression). |
+| `relay_secret_scan` | `relay/relay_secret_scan`. |
+| Per-slice worktrees | Created and merged by `relay_subagent`. |
 
-## What is NOT enforced here
+## What is enforced
 
-Instruction-only (nothing stops a worker that ignores it): ownership of files per slice and the ownership revert, the test gate (changed behaviour without test changes), the budget cap and token counts, the review-round cap, the baseline-before-implement gate, the testability gate, the fixture-blocked gate, the budget forecast, `pr_record`, the autonomy level, and separate processes per worker. After every worker returns, check `git diff --stat` yourself and revert out-of-ownership changes.
+By the `relay` MCP tools: phase gates, counters and caps, required checks, baseline no-regression, budget and token counts, `pr_record`, finalize.
 
-Enforced only if the optional `preToolUse` hook is installed: the holdout read block, per-role write permissions on `.ai/<slug>/`, `.git`, installed-dependency directories, `.env`, `AGENTS.md`, `README.md`; the bash write-confinement guard; `git push` block; commit only by `relay-implementor`. The hook identifies the role from the subagent's agent name, so it does not guard the root session unless `RELAY_ROLE=relay` is set, and it cannot see per-slice ownership globs.
+By the `preToolUse` hook, when installed: state.json is writable only through the harness (also via patch or shell writes); the holdout read block; `git push` blocked before phase `pr` and never forced; per-role write and read rules for `relay-*` agents; per-slice ownership (from the inherited `RELAY_OWNED`). After each implementor, `relay_subagent` also reverts out-of-ownership changes using git diff.
+
+## What is NOT enforced
+
+Instruction-only: who answered an approval (the host cannot verify it), and everything not yet ported: watchdogs and stall kill, notifications, multi-repo workspaces, doc-review and lens state, lesson and ownership-extension actions, `relay_pr`. The root session is fully guarded only with `RELAY_ROLE=relay`. After every worker returns, glance at `git diff --stat`.
 
 ## Models
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+Native GitHub Copilot support: the Relay gates now run as an MCP server, workers are separate processes with their own worktrees, and the hook was hardened.
+
+- New: `lib/handlers.mjs` (host-neutral gates), `lib/mcp.mjs` + `mcp/server.mjs` (tools `harness_state`, `relay_approval`, `relay_checks`, `relay_secret_scan`, `relay_subagent`; child mode hides orchestrator-only tools), `lib/runner-copilot.mjs` (`copilot -p` workers, slice worktrees, ownership revert, merge, usage).
+- Hook: `apply_patch` payloads are parsed; state.json writes, holdout reads and early/forced `git push` are denied for every session; per-slice ownership via inherited `RELAY_OWNED`. The installer ships the runtime and `.mcp.json`.
+- Measured live (Copilot CLI 1.0.126, Windows): hook fires and denies for root and sub-agents; MCP `harness_state` init/status called by a claude-sonnet-5.5 `relay` agent (25 s); two real implementors in parallel worktrees took 76.6 s vs 126 s summed, 1397 output tokens, 1 premium request each; an out-of-ownership write was refused; the orchestrator self-reported no instruction conflict (self-report only).
+- Unit-tested only: MCP framing, handlers, guard matrix, runner with a fake binary, installer. 190/190 tests, typecheck clean.
+- Limits (UNVERIFIED or not ported): full requirement-to-PR run on Copilot; interactive `ask_user`; App UI (only CLI run); approvals are recorded by the orchestrator and the host cannot verify who answered; input tokens not reported by Copilot; watchdogs, notifications, multi-repo workspaces, doc-review/lens state, ownership-extension and lesson actions, `relay_pr` not ported; pi is not migrated onto `handlers.mjs` and there is no `host` config selector.
+
 ## 0.8.4
 
 Live verification of the notification adapter, plus worker-failure notices.

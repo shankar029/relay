@@ -1,6 +1,16 @@
 # Relay
 
-## What's new in 0.8.4
+## What's new in 0.9.0
+
+Native GitHub Copilot support: the Relay gates now run as an MCP server, workers are separate processes with their own worktrees, and the hook was hardened.
+
+- New: `lib/handlers.mjs` (host-neutral gates), `lib/mcp.mjs` + `mcp/server.mjs` (tools `harness_state`, `relay_approval`, `relay_checks`, `relay_secret_scan`, `relay_subagent`; child mode hides orchestrator-only tools), `lib/runner-copilot.mjs` (`copilot -p` workers, slice worktrees, ownership revert, merge, usage).
+- Hook: `apply_patch` payloads are parsed; state.json writes, holdout reads and early/forced `git push` are denied for every session; per-slice ownership via inherited `RELAY_OWNED`. The installer ships the runtime and `.mcp.json`.
+- Measured live (Copilot CLI 1.0.126, Windows): hook fires and denies for root and sub-agents; MCP `harness_state` init/status called by a claude-sonnet-5.5 `relay` agent (25 s); two real implementors in parallel worktrees took 76.6 s vs 126 s summed, 1397 output tokens, 1 premium request each; an out-of-ownership write was refused; the orchestrator self-reported no instruction conflict (self-report only).
+- Unit-tested only: MCP framing, handlers, guard matrix, runner with a fake binary, installer. 190/190 tests, typecheck clean.
+- Limits (UNVERIFIED or not ported): full requirement-to-PR run on Copilot; interactive `ask_user`; App UI (only CLI run); approvals are recorded by the orchestrator and the host cannot verify who answered; input tokens not reported by Copilot; watchdogs, notifications, multi-repo workspaces, doc-review/lens state, ownership-extension and lesson actions, `relay_pr` not ported; pi is not migrated onto `handlers.mjs` and there is no `host` config selector.
+
+## From 0.8.4
 
 Live verification of the notification adapter, plus worker-failure notices.
 
@@ -535,35 +545,41 @@ Publishing to npm is done by `.github/workflows/publish.yml` when a GitHub relea
 
 ## Copilot port
 
-Relay can be installed into GitHub Copilot (CLI and VS Code agent mode). It is a weaker host than pi: the orchestrator follows Relay's rules by instruction, and only a `preToolUse` hook enforces anything.
+Relay runs on GitHub Copilot (CLI and App) with the same gates as pi for the single-repo flow. The orchestrator is the `relay` custom agent; the gate tools come from a bundled MCP server; workers are separate `copilot -p` processes, implementors in their own slice worktrees.
 
 ### Install
 
 ```
 npm run install:copilot -- --target repo --dry-run    # preview, writes nothing
-npm run install:copilot -- --target repo              # into <cwd>/.github (agents, skills/relay, hooks, relay runtime)
-npm run install:copilot -- --target home              # into ~/.copilot (or $COPILOT_HOME)
+npm run install:copilot -- --target repo              # into <cwd>: .github/{agents,skills,hooks,relay}, plus .mcp.json (merged if present)
+npm run install:copilot -- --target home              # into ~/.copilot (or $COPILOT_HOME); relay/relay-mcp.json for --additional-mcp-config
 npm run install:copilot -- --target plugin --dest dist/copilot-plugin   # plugin.json package, then: copilot plugin install <dir>
 ```
 
-Options: `--dest <dir>`, `--no-guard` (skip the hook). Then start with `copilot --agent relay`.
+Options: `--dest <dir>`, `--no-guard` (skip the hook). Start with `RELAY_ROLE=relay copilot --agent relay` (the env var makes the hook treat the root session as the orchestrator; hook subprocesses inherit it). Tiers map to models through `copilotTiers` and `copilotOrchestrator` in `relay.config.json`.
 
-Tiers map to models through `copilotTiers` and `copilotOrchestrator` in `relay.config.json` (default: orchestrator `claude-sonnet-5.5`, specialists `gpt-6.1-sol`). Your Copilot plan or admin may override `model:`.
+### What the Copilot host does
+
+- `relay/harness_state`, `relay/relay_approval`, `relay/relay_checks`, `relay/relay_secret_scan`, `relay/relay_subagent` (MCP server `mcp/server.mjs`, handlers in `lib/handlers.mjs`): worktree per feature, phase gates, counters, situation snapshot, baseline and no-regression checks, budget, `pr_record`, finalize.
+- `relay_subagent` creates a slice worktree per implementor, runs workers in parallel (`independent=true` required), sets the `RELAY_*` env, installs the guard hook, reverts out-of-ownership edits, merges slices, and records per-worker output tokens.
+- The `preToolUse` hook (every session in the repo): state.json is never writable except through `harness_state` (including `apply_patch` and shell writes); holdout reads blocked; `git push` blocked before phase `pr` and never forced; role write/read/bash rules for `relay-*` agents; per-slice ownership from the inherited `RELAY_OWNED`.
 
 ### Enforcement: pi vs Copilot
 
 | Rule | pi | Copilot |
 |---|---|---|
-| Holdout/read/write guards | extension | hook, **subagents only** (root session has no `agentType`; set `RELAY_ROLE=relay` to guard it) |
-| bash path confinement, `git push`/non-implementor commit block | extension | hook |
-| Per-slice ownership revert | extension | instruction only (hook cannot see slice globs) |
-| Test gate, phase gates, budget, review round cap, autonomy | extension (`relay_*` tools) | instruction only; state.json edited by hand |
-| Workers as separate processes, parallel slice worktrees | yes | no; uses Copilot's `task`/`agent` subagents |
+| Phase gates, counters and caps, required checks, no-regression baseline, budget, `pr_record`, finalize | extension | MCP gate tools (unit-tested; init + status live) |
+| state.json written only by the harness | extension | hook + MCP tools |
+| Holdout/read/write guards | extension | hook (root session guarded fully only with `RELAY_ROLE=relay`) |
+| Per-slice ownership | extension | hook (env) + post-worker git-diff revert |
+| Workers as separate processes, parallel slice worktrees | yes | yes (`relay_subagent`) |
+| Approvals | confirm dialog | the orchestrator asks the user, then records `decision=`; the host cannot verify the answer |
+| Watchdogs, stall kill, orchestrator re-inject, notifications, multi-repo workspaces, doc-review runner, evidence audit in finalize, lesson/ownership/extension actions | extension | not ported |
 
 Details: [`skills/relay/references/copilot-host.md`](skills/relay/references/copilot-host.md), [`docs/copilot-port.md`](docs/copilot-port.md).
 
 ### Verified vs unverified
 
-Verified live with the `copilot` CLI: skills are discovered from `.github/skills`; agents from `.github/agents`; the `relay-reviewer`/`relay-implementor` agents run as subagents; the `preToolUse` hook fires with the expected payload and identifies subagent roles; `copilot plugin install` of the generated plugin succeeds (CLI reported "Installed 1 skill"; agent loading from the plugin was not confirmed). Verified by unit tests: translation, tier mapping, installer and dry-run, the installed hook denying a reviewer reading holdout, and the guard decision matrix.
+Measured with the `copilot` CLI 1.0.126 on Windows: the `preToolUse` hook fires for the root agent and for sub-agents (payload carries `agentType`; the root has none) and a deny blocks the call; hook subprocesses inherit the launching environment; the model writes through an `apply_patch` tool with a raw-string patch (now parsed); the MCP server loads from `.mcp.json`/`--additional-mcp-config` and `harness_state` init + status were called by a claude-sonnet-5.5 `relay` agent; two real `relay-implementor` workers ran in parallel in separate worktrees (76.6 s wall vs 126 s for the two run times summed; 1397 output tokens total) and an out-of-ownership write was refused by the guard; the orchestrator agent reported no conflict between the CLI's built-in instructions and Relay (self-report, not proof). Unit-tested: MCP framing, handlers, guard matrix, runner, installer.
 
-Unverified: an end-to-end Relay run on Copilot; hook denial live (in probes the model refused on its own, so no tool call reached the hook); the Sonnet orchestrator model (an admin setting forced `gpt-6.1-sol` here); VS Code agent mode; marketplace publishing (direct plugin installs are deprecated by Copilot).
+Unverified: a full requirement-to-PR run on Copilot; interactive `ask_user` (all runs used `-p`); the App UI (only the CLI was run); hook denial of a shell write live; `copilot plugin install` of the new MCP layout; per-worker input tokens (the stream reports output tokens, AIU and premium requests only); model selection per tier (an admin setting may force a model).

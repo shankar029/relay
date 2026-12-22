@@ -27,7 +27,8 @@ test("tier->model mapping: orchestrator override, copilotTiers, pi fallback", ()
   const items = planInstall({ root, dest: "/d", config });
   const get = (n) => items.find((i) => i.path.endsWith(`${n}.agent.md`)).content;
   assert.match(get("relay"), /model: "claude-sonnet-5.5"/);
-  assert.match(get("relay"), /"agent"\]/);
+  assert.match(get("relay"), /"relay\/\*"\]/); // MCP gate tools, no built-in delegation
+  assert.doesNotMatch(get("relay"), /"agent"/);
   assert.match(get("relay-implementor"), /model: "gpt-6.1-sol"/);
   assert.ok(!/relay_subagent|tier:/.test(get("relay").split("---")[1]));
 });
@@ -53,7 +54,8 @@ test("guard hook: role-based allow/deny", () => {
   const env = { RELAY_SLUG: "x" };
   const call = (agentType, toolName, toolArgs) => guardDecision({ agentType, cwd: root, toolName, toolArgs }, env);
   assert.equal(call("relay-implementor", "view", { path: "lib/policy.mjs" }), null);
-  assert.equal(call("general-purpose", "view", { path: ".ai/x/holdout/a.json" }), null); // non-relay agents are not guarded
+  assert.equal(call("general-purpose", "view", { path: "lib/policy.mjs" }), null); // non-relay agents only get the universal rules
+  assert.match(call("general-purpose", "view", { path: ".ai/x/holdout/a.json" }).permissionDecisionReason, /holdout/); // ...which include the holdout
   assert.match(call("relay-implementor", "view", { path: ".ai/x/holdout/a.json" }).permissionDecisionReason, /holdout/);
   assert.equal(call("relay-verifier", "view", { path: ".ai/x/holdout/a.json" }), null);
   assert.ok(call("relay-implementor", "bash", { command: "cat .ai/x/ho''ldout/a.json" }));
