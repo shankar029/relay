@@ -1,6 +1,16 @@
 # Relay
 
-## What's new in 0.9.0
+## What's new in 0.9.1
+
+Bug fix: a new pi session now starts from a clean slate instead of showing another worktree's feature.
+
+- Fixed: the status UI (header, phase bar, slice/worker panel, status line) used to scan every worktree at startup and display the first unfinished feature found, even when `harness_state` reported no active feature. It now derives only from this session's own feature (the one it initialised or opened) or an unfinished feature in its own cwd that no other live process holds the lock for; otherwise it clears the widgets and shows `relay idle (no active feature)`. Other features are viewed only on request with `/relay-watch <slug> [worker]`.
+- Fixed: a failed `init`/`open` (lock held, missing state) no longer drops the session's already-active feature.
+- Audit: the orchestrator watchdog, `/relay-pause`, `/relay-resume`, `/relay-status`, `/relay-unstick` already acted only on the session's own feature (they require it to have been initialised/opened, which takes the lock); `/relay-abort` only aborts the current turn. No change needed. `.ai/lessons.md` and `.ai/spec-lessons.json` are per-repo (per-worktree) files read from the session's own cwd by design; Relay has no scratchpad state, so the "carried scratchpad notes" the agent mentioned did not come from Relay (where it did come from is unverified).
+- Unit-tested: `ownFeature` (other worktree ignored, finished feature ignored, foreign live lock ignored, own shown). 191/191 tests, typecheck clean.
+- NOT measured: the pi UI was not driven interactively, so the original screenshot scenario was not reproduced end to end; the widget clearing and `/relay-watch <slug>` paths are covered by typecheck only.
+
+## From 0.9.0
 
 Native GitHub Copilot support: the Relay gates now run as an MCP server, workers are separate processes with their own worktrees, and the hook was hardened.
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildSnapshot, renderTop, renderBottom, applyEvent, reconcileJobs, upsertJob, readJobs, readLogLines, discoverFeatures } from "../lib/status.mjs";
+import { buildSnapshot, renderTop, renderBottom, applyEvent, reconcileJobs, upsertJob, readJobs, readLogLines, discoverFeatures, ownFeature } from "../lib/status.mjs";
 
 const state = (phase, extra = {}) => ({ slug: "demo", phase, approvals: {}, slices: {}, usage: { tokens: 1500 }, pendingQuestions: [], ...extra });
 
@@ -92,6 +92,27 @@ test("discoverFeatures finds unfinished features newest first", () => {
   const f = discoverFeatures([root]);
   assert.deepEqual(f.map((x) => x.slug), ["b", "a"]);
   fs.rmSync(root, { recursive: true });
+});
+
+test("ownFeature shows only this cwd's unfinished feature, never another worktree's or a foreign-locked one", () => {
+  const mk = (dir, slug, phase) => {
+    fs.mkdirSync(path.join(dir, ".ai", slug), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".ai", slug, "state.json"), JSON.stringify({ slug, phase, updatedAt: "2026-02-01" }));
+  };
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "relay-own-"));
+  const mine = path.join(base, "mine"), other = path.join(base, "other");
+  fs.mkdirSync(mine); fs.mkdirSync(other);
+  mk(other, "foreign", "implement");
+  assert.equal(ownFeature(mine), undefined);
+  mk(mine, "old", "done");
+  assert.equal(ownFeature(mine), undefined);
+  mk(mine, "live", "spec");
+  assert.deepEqual(ownFeature(mine), { slug: "live", root: mine });
+  const lock = path.join(mine, ".ai", "live", ".lock");
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid + 0, timestamp: new Date().toISOString() }));
+  assert.equal(ownFeature(mine, process.pid)?.slug, "live");
+  assert.equal(ownFeature(mine, -1), undefined);
+  fs.rmSync(base, { recursive: true });
 });
 
 test("bottom panel puts failures first and collapses extra rows", () => {
