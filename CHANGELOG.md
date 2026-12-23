@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.1
+
+Orchestrator role without RELAY_ROLE, for the Copilot App.
+
+**Measured (CLI spike, Copilot 1.0.126):** the root agent's preToolUse payload carries no agent name and no RELAY_ROLE, so the hook could not tell the orchestrator from a plain session. **Fixed:** a non-worker session whose directory has a Relay feature (or a .relay-worktrees sibling) is treated as the orchestrator; RELAY_ROLE still overrides; workers (RELAY_CHILD) are never inferred. Unit-tested only.
+
+**Docs:** exact App install steps in the README.
+
+**Unverified in the App itself:** .mcp.json/agent/skill/hook loading, interactive ask_user, MCP elicitation, system-instruction conflicts, spawning workers from an App session, and the first-turn gap before init (only universal rules apply). Test repo prepared: shankar029/relay-app-test-10150 (to be archived).
+
+
 ## 0.10.0
 
 Ports more gates to the Copilot handlers and keeps CI from being blocked by a missing macOS runner.

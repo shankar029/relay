@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.10.0
+## What's new in 0.10.1
+
+The guard hook now infers the orchestrator role without `RELAY_ROLE` (needed for the Copilot App); README has App install steps. Unit-tested only: nothing has been verified inside the App itself yet. [CHANGELOG](CHANGELOG.md).
+
+## From 0.10.0
 
 Copilot handlers gain `waive_review`, `lesson_add`, `lessons_for`, `unlock` (unit-tested only; in `-p` mode the waiver confirmation is orchestrator-reported and unverified). CI no longer blocks on a missing macOS runner. Not ported to Copilot: multi-repo, watchdog/stall kill, notifications. Details: [CHANGELOG](CHANGELOG.md).
 
@@ -582,6 +586,14 @@ Options: `--dest <dir>`, `--no-guard` (skip the hook). Start with `RELAY_ROLE=re
 - `relay_subagent` creates a slice worktree per implementor, runs workers in parallel (`independent=true` required), sets the `RELAY_*` env, installs the guard hook, reverts out-of-ownership edits, merges slices, and records per-worker output tokens.
 - The `preToolUse` hook (every session in the repo): state.json is never writable except through `harness_state` (including `apply_patch` and shell writes); holdout reads blocked; `git push` blocked before phase `pr` and never forced; role write/read/bash rules for `relay-*` agents; per-slice ownership from the inherited `RELAY_OWNED`.
 
+### Using Relay in the GitHub Copilot App
+
+1. Install into the repo you registered in the App and **commit it to the base branch** (feature worktrees keep the agent files they branched with): `node <relay>/scripts/install-copilot.mjs --target repo`, then `git add -A && git commit`. This writes `.github/agents/relay*.agent.md`, the skill, `.github/hooks/relay-guard.json`, `.github/relay/` and `.mcp.json`.
+2. In the App, open a new session on that repo and select the **relay** agent. No `RELAY_ROLE` variable is needed: the hook payload carries no agent name for the root session, so the guard treats a non-worker session whose directory holds a Relay feature (`.ai/<slug>/state.json`) or a `<dir>.relay-worktrees` sibling as the orchestrator. Before `init` creates the first feature only the universal rules apply (state.json, holdout, push gate).
+3. Approvals: the orchestrator asks with the host's ask tool and records the answer with `relay_approval decision=`. The host cannot verify who answered.
+4. Workers are `copilot -p` child processes spawned by the MCP server, so `copilot` must be on PATH for the App's sessions.
+
+Status in the App itself: NOT verified. Measured only with the CLI (`copilot -p --agent`): the root-agent `preToolUse` payload has no agent name (spike, CLI 1.0.126), which is why the role is inferred as above; the inference is unit-tested. Unverified in the App: that it loads `.mcp.json`, the custom agent, the skill and the hook; interactive ask_user; MCP elicitation; App system-instruction conflicts; spawning workers from an App session.
 ### Enforcement: pi vs Copilot
 
 | Rule | pi | Copilot |
