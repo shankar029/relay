@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2
+
+Copilot App follow-up. Measured via the CLI (`copilot -p --agent relay`, 1.0.126, Windows, throwaway repo, ~100 s): `init` created the branch + sibling worktree; a root-agent `create` was denied with `Denied by preToolUse hook: relay guard (relay): ...` (the Relay hook script, role inferred without `RELAY_ROLE`); a real `relay_subagent` researcher ran (1387 output tokens, 1 premium request, 58 s) and `copilot` was on PATH for the MCP process.
+- The orchestrator addendum now states that starting a Relay run is explicit approval for the branch/worktree at init and for `relay_subagent` delegation, takes precedence over generic host git/delegation rules, and that PRs stay confirm-gated.
+- NOT verified inside the App itself (needs a human): selecting `relay` as the main session agent (the App listed it only as a sub-agent type; workaround: invoke the `relay` skill or paste the requirement and ask to "use the relay skill"), the hook firing from an App session, a worker spawn from the App's MCP process, interactive approvals via `relay_approval`. MCP elicitation is not implemented.
+
 ## 0.10.1
 
 Orchestrator role without RELAY_ROLE, for the Copilot App.

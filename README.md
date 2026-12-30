@@ -1,6 +1,10 @@
 # Relay
 
-## What's new in 0.10.1
+## What's new in 0.10.2
+
+Copilot App follow-up: measured via CLI that the hook denies, `init` makes the worktree and `relay_subagent` spawns a real worker; the orchestrator addendum now says starting a run approves the branch/worktree and `relay_subagent` delegation (PRs stay confirm-gated). Still unverified in the App itself: selecting `relay` as the main agent, hook firing and worker spawn from an App session, interactive approvals. See CHANGELOG.
+
+## From 0.10.1
 
 The guard hook now infers the orchestrator role without `RELAY_ROLE` (needed for the Copilot App); README has App install steps. Unit-tested only: nothing has been verified inside the App itself yet. [CHANGELOG](CHANGELOG.md).
 
